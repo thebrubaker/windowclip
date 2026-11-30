@@ -23,6 +23,15 @@ enum DisplayEnumerator {
     static func display(id: CGDirectDisplayID) -> CapturableDisplay? {
         list().first { $0.id == id }
     }
+
+    /// The display the pointer is on; the main display if it's on none.
+    static func underPointer() -> CapturableDisplay? {
+        let location = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(location, $0.frame, false) }
+        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+            .map { CGDirectDisplayID($0.uint32Value) } ?? CGMainDisplayID()
+        return display(id: id) ?? list().first
+    }
 }
 
 enum CaptureTarget: Equatable {

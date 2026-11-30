@@ -50,6 +50,10 @@ struct SessionRequest {
     var source: SessionSource = .human
     var output: URL?
     var background: Background?
+    /// Started by ⌘⇧;: no countdown, and the after-stop step runs once it's saved.
+    var quick: Bool = false
+    /// The quick take's after-stop command, read from the settings when it started.
+    var afterStopCommand: String?
 
     static let human = SessionRequest()
 }
@@ -57,7 +61,7 @@ struct SessionRequest {
 /// Where a take's output and background come from. The one resolver: the take
 /// itself and every report of what the next take will do go through it.
 struct TakePlan {
-    enum Origin: String { case request, `default`, saved }
+    enum Origin: String { case request, `default`, saved, quick }
 
     var output: URL
     var outputFrom: Origin
@@ -67,7 +71,7 @@ struct TakePlan {
 
     @MainActor static func resolve(request: SessionRequest, isDisplay: Bool) -> TakePlan {
         let output = request.output ?? Recorder.defaultOutputURL()
-        let outputFrom: Origin = request.output != nil ? .request : .default
+        let outputFrom: Origin = request.output == nil ? .default : request.quick ? .quick : .request
         guard !isDisplay else { return TakePlan(output: output, outputFrom: outputFrom) }
         let background = request.background ?? Backgrounds.shared.current
         let from: Origin = request.background != nil ? .request : (background?.isDefault ?? true) ? .default : .saved
@@ -156,6 +160,15 @@ final class SessionController {
     /// How long the "Saved ✓" flash stays before fading.
     private let savedLinger: TimeInterval = 4
 
+    /// Clipboard and sounds. Inert until the app installs `SessionEffects.live`.
+    var effects = SessionEffects()
+    /// Read at every ⌘⇧;, so a changed file applies to the next quick take.
+    var quickSettings: () -> QuickRecordSettings = { QuickRecordSettings.load() }
+    var quickDisplay: () -> CapturableDisplay? = { DisplayEnumerator.underPointer() }
+    let afterStop = AfterStopRunner()
+    /// The take whose after-stop step is still running; its pill must not fade.
+    private var finishingTake: Int?
+
     init(pill: PillController) {
         self.pill = pill
         self.pill.onStop = { [weak self] in self?.stop(reason: "pill") }
@@ -184,6 +197,38 @@ final class SessionController {
             dismissSaved()
             showPicker()
         }
+    }
+
+    /// ⌘⇧;. Records the screen under the pointer at once, or stops what's running.
+    /// Never reachable from the prod socket: a take with no countdown has no veto.
+    func quickToggle() {
+        switch phase {
+        case .idle:
+            startQuick()
+        case .saved:
+            dismissSaved()
+            startQuick()
+        case .picking:
+            picker.close(cancelled: true)
+            phase = .idle
+            startQuick()
+        case .countdown:
+            cancelCountdown(reason: "quick hotkey")
+        case .recording:
+            stop(reason: "quick hotkey")
+        }
+    }
+
+    private func startQuick() {
+        guard let display = quickDisplay() else {
+            note("quick record: no display to record")
+            effects.play(.failed)
+            return
+        }
+        let settings = quickSettings()
+        let request = SessionRequest(source: .human, output: settings.outputURL(), quick: true,
+                                     afterStopCommand: settings.command)
+        beginCountdown(for: .display(display), request: request)
     }
 
     /// What choosing a target in the open picker does.
@@ -354,6 +399,13 @@ final class SessionController {
 
         pill.source = source
         pill.showsEscapeHint = claimsEscape
+        if request.quick {
+            // No countdown: the take starts the moment capture arms (~0.5 s).
+            pill.show(.starting)
+            prepareRecorder(for: target)
+            if phase == .countdown { beginRecording() }
+            return
+        }
         pill.show(.countdown(remaining: countdownRemaining, appName: target.label))
         startTimer(interval: 1) { [weak self] in self?.tickCountdown() }
 
@@ -430,7 +482,7 @@ final class SessionController {
             // take 2.25s on its own. Waiting is the honest move: starting a
             // clock the capture can't yet honour is the whole defect.
             waitingForArm = true
-            note("countdown done — waiting for capture to arm")
+            note(request.quick ? "quick record: waiting for capture to arm" : "countdown done — waiting for capture to arm")
             let work = DispatchWorkItem { [weak self] in self?.armTimedOut() }
             armTimeoutWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + armTimeout, execute: work)
@@ -463,6 +515,7 @@ final class SessionController {
         recorder.go()
         phase = .recording
         pill.update(.recording(elapsed: 0))
+        if request.quick { effects.play(.started) }
         startTimer(interval: 0.5) { [weak self] in self?.tickElapsed() }
         // The caller has been holding since `start` — the countdown survived and
         // capture is live, so the clock it starts now is one we can honour.
@@ -502,6 +555,10 @@ final class SessionController {
         }
 
         let take = takeNumber
+        // Read before clearRequest(): the request is this take's, and gone after.
+        let quick = request.quick
+        let afterStopCommand = request.afterStopCommand
+        if quick { finishingTake = take }
         phase = .saved
         // Save-time is the only place history is written: every session — hotkey,
         // CLI, agent — arrives here with a file that exists on disk, and a session
@@ -522,11 +579,35 @@ final class SessionController {
             let bytes = (try? FileManager.default.attributesOfItem(atPath: output.path))?[.size] as? Int
             Log.write("take", "take \(take): saved \(output.path) duration=\(String(format: "%.2f", duration))s"
                 + "\(measured == nil ? " (elapsed, not measured)" : "") size=\(bytes.map(String.init) ?? "?") bytes")
-            self.pill.update(.saved(url: output, duration: duration))
-            self.scheduleSavedDismiss()
             self.resolveStop(SessionResult(ok: true, state: "saved", output: output, duration: duration))
+            guard quick else {
+                self.pill.update(.saved(url: output, duration: duration))
+                return self.scheduleSavedDismiss()
+            }
+            self.finishQuick(take: take, output: output, duration: duration, command: afterStopCommand)
         }
     }
+
+    /// The after-stop step of a saved quick take: one clipboard write, one sound.
+    /// A new take may start meanwhile; then only the clipboard and sound happen.
+    private func finishQuick(take: Int, output: URL, duration: TimeInterval, command: String?) {
+        if command != nil, ownsPill(take) {
+            pill.update(.finishing(url: output, duration: duration, status: "Transcribing…", done: false))
+        }
+        afterStop.run(command: command, video: output, duration: duration) { [weak self] outcome in
+            guard let self else { return }
+            self.effects.copy(outcome.text)
+            self.effects.play(outcome.ok ? .ready : .failed)
+            Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
+            if self.finishingTake == take { self.finishingTake = nil }
+            guard self.ownsPill(take) else { return }
+            self.pill.update(.finishing(url: output, duration: duration,
+                                        status: outcome.ok ? "Copied" : "Copied path only", done: true))
+            self.scheduleSavedDismiss()
+        }
+    }
+
+    private func ownsPill(_ take: Int) -> Bool { phase == .saved && takeNumber == take }
 
     private func scheduleSavedDismiss() {
         savedDismissWork?.cancel()
@@ -544,7 +625,7 @@ final class SessionController {
             savedDismissWork?.cancel()
             savedDismissWork = nil
             pill.cancelFade()
-        } else {
+        } else if finishingTake != takeNumber {
             scheduleSavedDismiss()
         }
     }
@@ -610,9 +691,12 @@ final class SessionController {
             case let .display(display)?: request["displayId"] = Int(display.id)
             case nil: break
             }
+            if self.request.quick { request["quick"] = true }
             snapshot["request"] = request
         }
         snapshot["next"] = TakePlan.resolve(request: .human, isDisplay: false).payload
+        snapshot["quickRecord"] = quickSettings().payload
+        if let finishingTake { snapshot["afterStopRunning"] = finishingTake }
         return snapshot
     }
 

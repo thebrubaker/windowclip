@@ -23,7 +23,7 @@ Joel records his published work with `/Applications/Windowclip.app` every day. I
 
 ## Build
 
-Run these from the repo root. Every `swiftc` call names `-target …-apple-macosx15.0`. Without it, swiftc silently bakes the build machine's OS in as the binary's minimum. The plist's `LSMinimumSystemVersion` is only a claim; `LC_BUILD_VERSION` is what dyld enforces.
+Run these from the repo root. On the mini, `xcode-select -p` is CommandLineTools, whose `swiftc` can't load SwiftUI's macro plugin (`PillView.swift` fails with "SwiftUIMacros.StateMacro could not be found"): prefix builds and tests with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Every `swiftc` call names `-target …-apple-macosx15.0`. Without it, swiftc silently bakes the build machine's OS in as the binary's minimum. The plist's `LSMinimumSystemVersion` is only a claim; `LC_BUILD_VERSION` is what dyld enforces.
 
 ```sh
 pnpm run build:recorder
@@ -118,7 +118,8 @@ The TCC read needs Full Disk Access, which cmux has. `auth_value` 2 means allowe
 - Running `Windowclip.app/Contents/MacOS/Windowclip`, or the recorder, from a shell makes the terminal the responsible process. TCC then checks the **terminal's** grants. So a take that worked from a shell proves nothing about the app's own grant, and a recording started over plain ssh is refused.
 - `HOME=/tmp/x` does **not** move `~/Library/Application Support` (measured 2026-11-13). Instances can only be kept apart by name.
 - The process name is `Windowclip` (the dev copy's is `WindowclipDev`).
-- **Dev-only socket commands:** `toggle` and `pick` (`{"command":"pick","windowId":N}`, only while the picker is open) call what ⌥⌘R and choosing in the picker call (`app/Sources/DevCommands.swift`). The prod build answers them `unknown_command`. The recorder runs as `recorder`, a child of the app, with handshake lines on its stdout.
+- **Dev-only socket commands:** `toggle`, `quick` and `pick` (`{"command":"pick","windowId":N}`, only while the picker is open) call what ⌥⌘R, ⌘⇧; and choosing in the picker call (`app/Sources/DevCommands.swift`). The prod build answers them `unknown_command`, except `quick` when it was launched with `--quick-socket` (that launch only; a take with no countdown has no veto, so the normal prod socket never starts one). The recorder runs as `recorder`, a child of the app, with handshake lines on its stdout.
+- **Quick record (⌘⇧;, DIG-2822)** reads `quick-record.json` in the support folder (`windowclip [--dev] quick`; `--root <dir>` for a scratch copy). The hotkey registers at launch only when it's on. Its after-stop command runs as the app's child, so macOS attributes any protected access it makes to the app. `SessionController.effects` (clipboard, sounds) is inert until the app installs `.live`: a probe never writes the real clipboard.
 
 ## Traps
 

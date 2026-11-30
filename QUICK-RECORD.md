@@ -1,0 +1,83 @@
+# Quick record (⌘⇧;): plan, rulings and stage log — DIG-2822
+
+Branch `feat/record-hotkey`, worktree `~/Code/stage-studio-record-hotkey`, from `origin/main` `38f758c`.
+A fresh engineer starts here plus the code. Read `CLAUDE.md` first.
+
+## What it is for
+Joel talks over his screen and points; an agent reads the video with `feedbacknotes`.
+Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘⇧; stops, paste.
+
+## Rulings (lead, 2026-11-30)
+- ⌘⇧; starts a whole-display take at once: no picker, no countdown, screen under the cursor, cursor + mic. Same key stops. ⌥⌘R unchanged (and also stops a quick take).
+- After-stop command runs ONLY for ⌘⇧; takes. App runs `<command> <video path>` via `$SHELL -l -c`, copies stdout exactly as printed, writes the clipboard once. Command fails / prints nothing → path + one reason line.
+- Settings: JSON file + CLI setter. Quick record ships OFF by default.
+- Joel's config: folder `~/Scratch/feedback-video/recordings/`, prefix `feedback-`, command `feedbacknotes transcript` (being built in ~/Code/video by its owner; don't edit it).
+- Start sound when capture actually begins. One sound when the clipboard is ready. No cancel on quick takes.
+- VoiceInk stores ⌘⇧; for its disabled Rewrite mode: leave it; tested at Joel's test drive.
+- Joel's approvals for stage 3 (typed in the lead's session): short test takes of his whole screen + mic through the app's own control path (no real keypresses), files to ~/Scratch, deleted once checked; install over /Applications/Windowclip.app with the old app kept as a backup, relaunch, one ordinary take afterwards. Restarting is OK.
+
+## Traps found on the mini (2026-11-30)
+- `xcode-select -p` is CommandLineTools there. Plain `swiftc` (what `build.sh` and the probes call) can't
+  find the SwiftUI macro plugin: `PillView.swift` fails with "SwiftUIMacros.StateMacro could not be found".
+  Prefix every build and probe with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
+  (no sudo, nothing global changed).
+
+## What stage 2 built
+- `app/Sources/QuickRecord.swift`: `QuickRecordSettings` (`quick-record.json` in AppSupport: enabled, folder, prefix,
+  command), `recordingURL`, `SessionEffects` (clipboard + sounds; inert by default, `.live` installed by the app),
+  `AfterStopRunner` (`$SHELL -l -c '<command> "$1"' windowclip-after-stop <video>`; env WINDOWCLIP_VIDEO,
+  WINDOWCLIP_DURATION; 300 s timeout → SIGTERM to its own pid; stdout copied as printed; fallback = path + reason line).
+- `SessionController.quickToggle()`: idle/saved/picking → quick take; countdown → cancel; recording → stop.
+  `SessionRequest.quick` + `afterStopCommand` (read when the take starts). Quick path in `beginCountdown`: pill
+  `.starting`, prepare, `beginRecording()` at once (go-before-armed path). Start sound at `startTake`.
+  `recorderExited` reads quick/command before `clearRequest()`, then `finishQuick`: pill `.finishing(…Transcribing…)`,
+  runner, ONE `effects.copy`, ONE sound, pill "Copied"/"Copied path only" only if the take still owns the pill.
+  `TakePlan.Origin.quick` → log says `output=… (from: quick)`. state.json: `request.quick`, `quickRecord`, `afterStopRunning`.
+- `HotkeyManager.Binding.quick` (⌘⇧;, kVK_ANSI_Semicolon), registered at launch only if enabled and the identity
+  registers hotkeys. `DevCommands` `quick` (dev only). Prod socket answers `quick` ONLY when launched with
+  `--quick-socket` (stage 3's no-keypress path). `PillController.show` invalidates a running fade.
+- `DisplayEnumerator.underPointer()`.
+
+- `windowclip [--dev] quick [--on|--off] [--folder] [--prefix] [--command|--no-command] [--root <dir>]` (src/cli.ts
+  `runQuick`), twin of `QuickRecordSettings`. The app reads `enabled` at launch (hotkey registration) and the rest
+  at every ⌘⇧; press.
+- Probe: `test/session-probe/quick-support.swift`, `a/quick-case.swift`, `b/quick-case.swift` (+ `-none` twins for
+  old trees), `STANDIN_ARM_DELAY` in the stand-in recorder, stub `PillState.name`/`PillController.states`,
+  stub recorder creates a missing output file. `run.sh` includes them when the tree has `QuickRecord.swift`.
+
+## Command contract (as built)
+`$SHELL -l -c '<command> "$1"' windowclip-after-stop <video>` — so `<command>` is a prefix the path is appended to
+(`sh -c '…; exit 3'` works; a bare `exit 3` would get the path as an extra argument). Non-POSIX `$SHELL` (fish…) →
+`/bin/zsh`. stdin /dev/null. stdout copied byte for byte, including its trailing newline (open question for the
+lead: pasting a trailing newline into a plain shell would submit the line; Claude Code's bracketed paste doesn't).
+A grandchild that keeps stdout open past the timeout would hold the reader; SIGTERM goes only to the pid we spawned.
+
+## Stage 3 plan: prove a quick take on the prod build with no keypress
+1. Build Developer ID prod on the mini: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./app/build.sh`
+   (identity now present on the mini; signing may prompt). Check plist sha, recorder minos.
+2. Back up: `ditto /Applications/Windowclip.app ~/Scratch/windowclip/2026-11-30-backup/Windowclip.app` + `KEEP`.
+3. Quit his app (approved), install the new bundle, `rm -rf app/build`.
+4. Joel's config with THIS branch's CLI (his daily CLI in ~/Code/windowclip has no `quick`):
+   `bun run src/cli.ts quick --on --folder ~/Scratch/feedback-video/recordings --prefix feedback- --command 'feedbacknotes transcript'`
+   (if the `transcript` mode isn't ready, start with no command; the path path is still proven).
+5. `open -a /Applications/Windowclip.app --args --quick-socket`. Log must show `registered ⌘⇧;` and `--quick-socket`.
+6. Send `{"command":"quick"}` on the socket (approved control path), talk ~10 s, send it again. Prove from the log:
+   `display=3 … output=…/recordings/feedback-… (from: quick) background=none`, warming→armed→go with no countdown,
+   saved, `after-stop: pid … exit 0`, `clipboard ← ok`. Compare `pbpaste` with a second
+   `feedbacknotes transcript <file>` run. Sample `ps -o %cpu,rss -p <recorder pid>` during the take.
+   Watch for any TCC prompt from the after-stop child.
+7. Delete the test takes (only files this stage made), relaunch WITHOUT `--quick-socket`, then one ordinary take
+   through the socket `start` with no output: log must say Desktop `(from: default)`; delete that file.
+8. The ⌘⇧; press itself (and whether VoiceInk's stored Rewrite binding interferes) waits for Joel's test drive;
+   the `registered ⌘⇧;` log line only proves the Carbon registration succeeded.
+
+## Stage log
+- Stage 1 (plan): reported 2026-11-30.
+- Stage 2 (build + probes), 2026-11-30, committed on `feat/record-hotkey`. Proof rungs: compile (Xcode toolchain,
+  `swiftc -target arm64-apple-macosx15.0 app/Sources/*.swift`, never run); session probe before (base `38f758c`:
+  A 20 + B 5 pass) and after (A 33 + B 8 pass); positive controls: `3fe3170` still fails (A 5, B 3), and a mutant
+  that reads `request.quick` after `clearRequest()` fails 10 quick checks; full `bun run test` green (session,
+  recorder, identity, doctor). CLI `quick` exercised against a `--root` scratch dir only. Nothing ran against the
+  installed app, its socket or its support folder. Not proven: the pill's new states rendering (no window was shown),
+  the real after-stop shell under launchd's environment, ⌘⇧; reaching the app.
+- Stage 3 (install + real takes): next, plan above.

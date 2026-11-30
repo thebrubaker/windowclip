@@ -34,6 +34,9 @@ struct LaunchOptions {
     /// it feeds carries the real, arbitrary filenames a caller actually asks for
     /// rather than only the Desktop default.
     var debugRecordOutput: String?
+    /// For this launch only, the socket answers `quick` (what ⌘⇧; does), so a
+    /// quick take can be proven on the installed build without a keypress.
+    var quickSocket = false
     /// Force the saved pill's filename into its hover treatment, so the click
     /// affordance can be screenshotted without parking a pointer on the pill.
     var debugHover = false
@@ -174,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ))
             Log.write("app", "could not register ⌥⌘R — another app is probably holding it")
         }
+        session.effects = .live
+        registerQuickRecord(session: session, identity: identity)
 
         installStatusItem()
         Backgrounds.shared.warmThumbnails()
@@ -186,6 +191,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // without fixing anything still has a working app to come back to — and so
         // the window is never the reason the rest of the app didn't start.
         showSetupIfIncomplete()
+    }
+
+    /// ⌘⇧;, only when `quick-record.json` turns it on. Read once at launch.
+    private func registerQuickRecord(session: SessionController, identity: AppIdentity) {
+        let settings = QuickRecordSettings.load()
+        guard settings.enabled else {
+            return Log.write("app", "quick record off (\(QuickRecordSettings.fileURL.path))")
+        }
+        guard identity.registersHotkeys else {
+            return note("\(identity.name): quick record on, no hotkey; use the socket's quick")
+        }
+        if HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() }) {
+            Log.write("app", "registered ⌘⇧; (quick record → \(settings.payload["folder"] ?? "?"), command: \(settings.command ?? "none"))")
+        } else {
+            Log.write("app", "could not register ⌘⇧; — another app is probably holding it")
+        }
     }
 
     /// What `state.json` says about this copy, beside the session.
@@ -205,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "microphone": AVCaptureDevice.authorizationStatus(for: .audio).rawValue,
             ],
             "hotkey": identity.registersHotkeys ? (HotkeyManager.shared.isRegistered(.toggle) ? "registered" : "failed") : "none",
+            "quickHotkey": HotkeyManager.shared.isRegistered(.quick) ? "registered" : "none",
+            "quickSocket": options.quickSocket,
             "socket": control != nil ? ControlServer.socketURL.path : "not listening",
         ]
     }
@@ -214,9 +237,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// exit here would break the thing that already works.
     private func startControlServer(session: SessionController) {
         let server = ControlServer()
+        let quickSocket = options.quickSocket
+        if quickSocket { Log.write("control", "--quick-socket: this launch answers `quick`") }
         server.handler = { [weak session] request, respond in
             guard let session else {
                 return respond(["ok": false, "error": "unavailable"])
+            }
+            if quickSocket, request.command == "quick" {
+                session.quickToggle()
+                return respond(["ok": true, "state": session.describe(session.phase)])
             }
             AppDelegate.handle(request, session: session, respond: respond)
         }

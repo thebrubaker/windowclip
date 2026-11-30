@@ -32,6 +32,7 @@ import Foundation
     screenTakeThenHotkeyTake(s, pill, w, scratch: scratch)
     devCommandCases(s, w)
     stateFileCases(s, w, scratch: scratch)
+    quickCases(s, pill, w, scratch: scratch)
     for (i, p) in Recorder.prepares.enumerated() { print("      prepare[\(i)] output=\(p.output) bg=\(p.background)") }
     dumpLog()
 }

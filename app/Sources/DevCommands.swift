@@ -17,6 +17,8 @@ enum DevCommands {
         switch request.command {
         case "toggle":
             session.toggle()
+        case "quick":
+            session.quickToggle()
         case "pick":
             guard let id = request.int("windowId") else {
                 respond(["ok": false, "error": "bad_request", "message": "pick requires windowId"])

@@ -1,0 +1,207 @@
+// Quick record (DIG-2822): ⌘⇧; records the whole screen under the pointer at
+// once, with no picker and no countdown, and the same key stops it. After the
+// take is saved, the clipboard gets the file's path, or what the after-stop
+// command printed for it. Off unless `quick-record.json` turns it on.
+
+import AppKit
+import Foundation
+
+struct QuickRecordSettings: Equatable {
+    var enabled = false
+    /// Nil: the Desktop, beside every other take.
+    var folder: URL?
+    var prefix = "recording-"
+    /// Run as `<command> <video path>` through the user's login shell. Nil or
+    /// blank: the clipboard gets the path.
+    var command: String?
+
+    static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
+
+    static func load(from url: URL = fileURL) -> QuickRecordSettings {
+        guard let data = try? Data(contentsOf: url),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return QuickRecordSettings() }
+        var settings = QuickRecordSettings()
+        settings.enabled = json["enabled"] as? Bool ?? false
+        if let folder = json["folder"] as? String, !folder.isEmpty {
+            settings.folder = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        if let prefix = json["prefix"] as? String { settings.prefix = prefix }
+        if let command = json["command"] as? String, !command.trimmingCharacters(in: .whitespaces).isEmpty {
+            settings.command = command
+        }
+        return settings
+    }
+
+    func outputURL(now: Date = Date()) -> URL {
+        recordingURL(in: folder ?? desktopDirectory(), prefix: prefix, now: now)
+    }
+
+    var payload: [String: Any] {
+        var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": (folder ?? desktopDirectory()).path]
+        p["command"] = command ?? NSNull()
+        return p
+    }
+}
+
+func desktopDirectory() -> URL {
+    FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Desktop")
+}
+
+/// `<folder>/<prefix><yyyy-MM-dd-HHmmss>.mp4`, numbered past any file already there.
+func recordingURL(in folder: URL, prefix: String, now: Date) -> URL {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+    let stem = "\(prefix)\(formatter.string(from: now))"
+    var candidate = folder.appendingPathComponent("\(stem).mp4")
+    var n = 2
+    while FileManager.default.fileExists(atPath: candidate.path) {
+        candidate = folder.appendingPathComponent("\(stem)-\(n).mp4")
+        n += 1
+    }
+    return candidate
+}
+
+/// What a session does to the world outside its pill. The defaults do nothing,
+/// so a probe or harness never writes the user's clipboard or plays a sound;
+/// the app installs the real ones at launch.
+struct SessionEffects {
+    enum Sound { case started, ready, failed }
+    var copy: (String) -> Void = { _ in }
+    var play: (Sound) -> Void = { _ in }
+
+    @MainActor static let live = SessionEffects(
+        copy: { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        },
+        play: { sound in
+            switch sound {
+            case .started: NSSound(named: "Tink")?.play()
+            case .ready: NSSound(named: "Pop")?.play()
+            case .failed: NSSound.beep()
+            }
+        }
+    )
+}
+
+/// Runs the after-stop command for one saved take and decides what the
+/// clipboard gets. Never writes the clipboard itself: the caller does, once.
+@MainActor
+final class AfterStopRunner {
+    struct Outcome {
+        var text: String
+        var ok: Bool
+        var detail: String
+    }
+
+    var timeout: TimeInterval = 300
+    /// The probe swaps in a plain shell so it never reads the user's login files.
+    var shell = AfterStopRunner.loginShell
+    private(set) var running: Process?
+
+    /// A GUI app's PATH is launchd's bare one, so the command goes through the
+    /// user's login shell, which sets PATH the way their terminal has it. Only
+    /// shells that take `-c script name arg` the POSIX way; anything else gets zsh.
+    static var loginShell: String {
+        let configured = ProcessInfo.processInfo.environment["SHELL"] ?? ""
+        let posix: Set<String> = ["zsh", "bash", "sh", "ksh", "dash"]
+        return posix.contains((configured as NSString).lastPathComponent) ? configured : "/bin/zsh"
+    }
+
+    func run(command: String?, video: URL, duration: TimeInterval, completion: @escaping (Outcome) -> Void) {
+        guard let command, !command.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return completion(Outcome(text: video.path, ok: true, detail: "no command; copied the path"))
+        }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: shell)
+        task.arguments = ["-l", "-c", "\(command) \"$1\"", "windowclip-after-stop", video.path]
+        var env = ProcessInfo.processInfo.environment
+        env["WINDOWCLIP_VIDEO"] = video.path
+        env["WINDOWCLIP_DURATION"] = String(format: "%.2f", duration)
+        task.environment = env
+        task.standardInput = FileHandle.nullDevice
+        let stdout = Pipe()
+        let stderr = Pipe()
+        task.standardOutput = stdout
+        task.standardError = stderr
+
+        let errTail = TailBuffer(limit: 4096)
+        stderr.fileHandleForReading.readabilityHandler = { fh in
+            let chunk = fh.availableData
+            if chunk.isEmpty { fh.readabilityHandler = nil } else { errTail.append(chunk) }
+        }
+
+        let started = Date()
+        do {
+            try task.run()
+        } catch {
+            stderr.fileHandleForReading.readabilityHandler = nil
+            return completion(Self.fallback(video, reason: "could not start \(shell): \(error.localizedDescription)"))
+        }
+        running = task
+        let pid = task.processIdentifier
+        Log.write("quick", "after-stop: pid \(pid) running `\(command)` on \(video.lastPathComponent)")
+
+        var timedOut = false
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self, let running = self.running, running.processIdentifier == pid, running.isRunning else { return }
+            timedOut = true
+            Log.write("quick", "after-stop: pid \(pid) still running after \(Int(self.timeout)) s, sending SIGTERM")
+            running.terminate()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: deadline)
+
+        let limit = timeout
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let out = stdout.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            let status = task.terminationStatus
+            DispatchQueue.main.async { [weak self] in
+                deadline.cancel()
+                self?.running = nil
+                let seconds = String(format: "%.1f", -started.timeIntervalSinceNow)
+                let text = String(decoding: out, as: UTF8.self)
+                let lastErr = errTail.lastLine()
+                let outcome: Outcome
+                if timedOut {
+                    outcome = Self.fallback(video, reason: "after-stop command timed out after \(Int(limit)) s")
+                } else if status != 0 {
+                    outcome = Self.fallback(video, reason: "after-stop command exited \(status)" + (lastErr.map { ": \($0)" } ?? ""))
+                } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    outcome = Self.fallback(video, reason: "after-stop command printed nothing" + (lastErr.map { ": \($0)" } ?? ""))
+                } else {
+                    outcome = Outcome(text: text, ok: true, detail: "copied \(out.count) bytes")
+                }
+                Log.write("quick", "after-stop: pid \(pid) exit \(status) in \(seconds) s; \(outcome.detail)")
+                completion(outcome)
+            }
+        }
+    }
+
+    static func fallback(_ video: URL, reason: String) -> Outcome {
+        Outcome(text: "\(video.path)\n(\(reason))", ok: false, detail: reason)
+    }
+}
+
+/// The last few KB of a stream, appended from a reader thread.
+final class TailBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    private let limit: Int
+
+    init(limit: Int) { self.limit = limit }
+
+    func append(_ chunk: Data) {
+        lock.lock(); defer { lock.unlock() }
+        data.append(chunk)
+        if data.count > limit { data = data.suffix(limit) }
+    }
+
+    func lastLine() -> String? {
+        lock.lock(); defer { lock.unlock() }
+        let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+        return lines.last.map(String.init)
+    }
+}

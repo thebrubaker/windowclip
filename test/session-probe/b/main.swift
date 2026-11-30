@@ -35,6 +35,8 @@ import Foundation
     check("a failed start keeps the last saved take", fm.fileExists(atPath: keeper.path),
           fm.fileExists(atPath: keeper.path) ? "keeper.mp4 still there" : "keeper.mp4 DELETED")
 
+    quickCasesB(s, scratch: scratch)
+
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }
     pump(3.6)

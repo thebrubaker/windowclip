@@ -14,6 +14,10 @@ import AppKit
     static func defaultOutputURL(now: Date = Date()) -> URL { URL(fileURLWithPath: defaultPath) }
     func prepare(windowID: CGWindowID, output: URL, background: URL?) throws {
         Recorder.prepares.append((output.path, background?.path ?? "<none>"))
+        // A quick take's name is chosen at start, so the probe can't lay it down first.
+        if !FileManager.default.fileExists(atPath: output.path) {
+            FileManager.default.createFile(atPath: output.path, contents: Data("stub take".utf8))
+        }
         outputURL = output; isRunning = true; isArmed = true
     }
     func go() {}

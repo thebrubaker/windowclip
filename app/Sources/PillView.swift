@@ -13,6 +13,11 @@ enum PillState: Equatable {
     /// Confirmation flash, then fades. Carries the full URL, not just a name:
     /// the filename is clickable and reveals the file in Finder.
     case saved(url: URL, duration: TimeInterval)
+    /// A quick record warming up: the half second before capture is live.
+    case starting
+    /// A saved quick record while its after-stop step runs (`done` false), then
+    /// what it left on the clipboard (`done` true).
+    case finishing(url: URL, duration: TimeInterval, status: String, done: Bool)
 }
 
 func formatClock(_ seconds: TimeInterval) -> String {
@@ -94,6 +99,34 @@ struct PillView: View {
                     forceHover: forceHover,
                     onReveal: onReveal
                 )
+
+            case .starting:
+                RecordingDot(freeze: true)
+                Text("Starting…")
+                    .font(Theme.labelFont)
+                    .foregroundColor(Theme.textSecondary)
+                    .opticallyCentered(Theme.labelNSFont)
+
+            case let .finishing(url, duration, status, done):
+                if done {
+                    SavedCheck()
+                } else {
+                    ProgressView().controlSize(.small).pillRowItem()
+                }
+                SavedLabel(
+                    url: url,
+                    duration: duration,
+                    forceHover: forceHover,
+                    onReveal: onReveal
+                )
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(width: 1, height: 14)
+                    .pillRowItem()
+                Text(status)
+                    .font(Theme.labelFont)
+                    .foregroundColor(Theme.textSecondary)
+                    .opticallyCentered(Theme.labelNSFont)
             }
         }
         .padding(.horizontal, Theme.pillHPadding)

@@ -89,18 +89,7 @@ final class Recorder {
     }
 
     static func defaultOutputURL(now: Date = Date()) -> URL {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Desktop")
-        let stem = "recording-\(formatter.string(from: now))"
-        var candidate = desktop.appendingPathComponent("\(stem).mp4")
-        var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = desktop.appendingPathComponent("\(stem)-\(n).mp4")
-            n += 1
-        }
-        return candidate
+        recordingURL(in: desktopDirectory(), prefix: "recording-", now: now)
     }
 
     // MARK: - Lifecycle

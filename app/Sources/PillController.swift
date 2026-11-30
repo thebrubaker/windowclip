@@ -74,6 +74,8 @@ final class PillController {
 
     func show(_ newState: PillState) {
         state = newState
+        // A fade still running from the last session must not hide this one.
+        fadeToken += 1
         let panel = panel ?? makePanel()
         hosting?.rootView = rootView()
         layout(panel)

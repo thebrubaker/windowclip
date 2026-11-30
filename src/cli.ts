@@ -300,6 +300,9 @@ function parseArgs(argv: string[]): Args {
   if (argv[0] === "doctor") {
     runDoctor(argv.slice(1));
   }
+  if (argv[0] === "quick") {
+    runQuick(argv.slice(1));
+  }
   if (argv[0] === "paths") {
     console.log(JSON.stringify({
       identity: IDENTITY_KIND, bundleId: IDENTITY.bundleId, app: APP_PATH,
@@ -345,6 +348,13 @@ Usage:
                                     do, as JSON; reads only, starts nothing
   windowclip paths                  print the app, folder, socket and log this
                                     CLI talks to, as JSON
+  windowclip quick [--on|--off] [--folder <dir>] [--prefix <p>]
+                   [--command <cmd> | --no-command] [--root <dir>]
+                                    print or change quick record (⌘⇧;): a
+                                    whole-screen take with no countdown; after
+                                    it's saved the clipboard gets the path, or
+                                    what \`<cmd> <video path>\` printed. Off by
+                                    default; the app reads it at launch
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,
   with its own folder, socket and log, instead of the installed app.
@@ -749,6 +759,44 @@ function readJSON(path: string): unknown {
 function plistValue(plist: string, key: string): string | undefined {
   const r = sh("/usr/bin/plutil", ["-extract", key, "raw", "-o", "-", plist]);
   return r.status === 0 ? r.out.trim() : undefined;
+}
+
+/** quick-record.json, twin of QuickRecordSettings in app/Sources/QuickRecord.swift. */
+function runQuick(rest: string[]): never {
+  let root = APP_SUPPORT;
+  const change: Record<string, unknown> = {};
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    const value = () => {
+      const v = rest[++i];
+      if (v === undefined) {
+        console.error(`[windowclip] ${a} needs a value`);
+        process.exit(64);
+      }
+      return v;
+    };
+    if (a === "--on") change.enabled = true;
+    else if (a === "--off") change.enabled = false;
+    else if (a === "--folder") change.folder = resolve(value().replace(/^~(?=\/|$)/, homedir()));
+    else if (a === "--prefix") change.prefix = value();
+    else if (a === "--command") change.command = value();
+    else if (a === "--no-command") change.command = null;
+    else if (a === "--root") root = resolve(value());
+    else {
+      console.error(`[windowclip] quick: unknown option ${a}`);
+      process.exit(64);
+    }
+  }
+  const file = resolve(root, "quick-record.json");
+  const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, ...current, ...change };
+  if (Object.keys(change).length > 0) {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
+    console.error(`[windowclip] wrote ${file}; ${APP_NAME} reads it at launch, so restart it for ⌘⇧; to change`);
+  }
+  console.log(JSON.stringify({ file, ...next }, null, 2));
+  process.exit(0);
 }
 
 function runDoctor(rest: string[]): never {

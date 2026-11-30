@@ -59,6 +59,10 @@ func usage() -> Never {
       --debug-record <target>       window (CGWindowID or app/title text), or display:<id|main>
       --debug-record-seconds <s>    how long to record (default 5)
       --debug-record-output <path>  where to write it (default: Desktop)
+
+    Testing:
+      --quick-socket                for this launch, the control socket answers
+                                    `quick` (what ⌘⇧; does) — no countdown, no veto
     """
     print(text)
     exit(0)
@@ -196,6 +200,8 @@ while i < argv.count {
             exit(64)
         }
         options.debugRecordOutput = argv[i]
+    case "--quick-socket":
+        options.quickSocket = true
     case "-h", "--help":
         usage()
     default:

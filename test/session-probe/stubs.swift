@@ -26,7 +26,7 @@ struct Background: Equatable {
 
 @MainActor final class HotkeyManager {
     static let shared = HotkeyManager()
-    enum Binding { case toggle, escape }
+    enum Binding { case toggle, escape, quick }
     @discardableResult func register(_ b: Binding, action: @escaping () -> Void) -> Bool { true }
     func unregister(_ b: Binding) {}
 }
@@ -35,6 +35,18 @@ enum PillState {
     case countdown(remaining: Int, appName: String)
     case recording(elapsed: TimeInterval)
     case saved(url: URL, duration: TimeInterval)
+    case starting
+    case finishing(url: URL, duration: TimeInterval, status: String, done: Bool)
+
+    var name: String {
+        switch self {
+        case .countdown: return "countdown"
+        case .recording: return "recording"
+        case .saved: return "saved"
+        case .starting: return "starting"
+        case let .finishing(_, _, status, done): return done ? "done:\(status)" : "finishing:\(status)"
+        }
+    }
 }
 
 @MainActor final class PillController {
@@ -45,11 +57,14 @@ enum PillState {
     var showsEscapeHint = true
     var shownSources: [String] = []
     var shownEscapeHints: [Bool] = []
+    /// Every state shown or updated to, by name.
+    var states: [String] = []
     func show(_ s: PillState) {
         shownSources.append(source.isAgent ? "agent(\(source.label ?? ""))" : "human")
         shownEscapeHints.append(showsEscapeHint)
+        states.append(s.name)
     }
-    func update(_ s: PillState) {}
+    func update(_ s: PillState) { if states.last != s.name { states.append(s.name) } }
     func hide() {}
     func fadeOut(duration: TimeInterval = 0.5, completion: @escaping () -> Void = {}) { completion() }
     func cancelFade() {}

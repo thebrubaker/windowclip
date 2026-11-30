@@ -35,11 +35,17 @@ if [[ -f "$SRC/CaptureTarget.swift" ]]; then
 else
   API=("$HERE/api-window.swift"); STUB_RECORDER=("$HERE/stub-recorder.swift")
 fi
+if [[ -f "$SRC/QuickRecord.swift" ]]; then
+  QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
+  QUICK_A=("$HERE/a/quick-case.swift"); QUICK_B=("$HERE/b/quick-case.swift")
+else
+  QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
+fi
 
 swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "$HERE/a/main.swift" \
-  "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
 swiftc -swift-version 5 -o "$WORK/probe-b" "$HERE/stubs.swift" "${API[@]}" "$HERE/b/main.swift" \
-  "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
 
 mkdir -p "$WORK/a" "$WORK/b/root/cmd/recorder"
 install -m 755 "$HERE/stand-in-recorder-$STANDIN.sh" "$WORK/b/root/cmd/recorder/recorder"

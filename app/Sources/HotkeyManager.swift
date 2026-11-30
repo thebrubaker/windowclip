@@ -46,11 +46,15 @@ final class HotkeyManager {
         case toggle = 1
         /// Esc — cancel the countdown / stop the recording. Session-scoped.
         case escape = 2
+        /// ⌘⇧; — start a quick record of the screen under the pointer, or stop it.
+        /// Registered only when `quick-record.json` turns quick record on.
+        case quick = 3
 
         var keyCode: UInt32 {
             switch self {
             case .toggle: return UInt32(kVK_ANSI_R)
             case .escape: return UInt32(kVK_Escape)
+            case .quick: return UInt32(kVK_ANSI_Semicolon)
             }
         }
 
@@ -58,6 +62,7 @@ final class HotkeyManager {
             switch self {
             case .toggle: return UInt32(cmdKey | optionKey)
             case .escape: return 0
+            case .quick: return UInt32(cmdKey | shiftKey)
             }
         }
     }
