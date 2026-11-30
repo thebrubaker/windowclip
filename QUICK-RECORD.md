@@ -48,8 +48,8 @@ Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘�
 ## Command contract (as built)
 `$SHELL -l -c '<command> "$1"' windowclip-after-stop <video>` — so `<command>` is a prefix the path is appended to
 (`sh -c '…; exit 3'` works; a bare `exit 3` would get the path as an extra argument). Non-POSIX `$SHELL` (fish…) →
-`/bin/zsh`. stdin /dev/null. stdout copied byte for byte, including its trailing newline (open question for the
-lead: pasting a trailing newline into a plain shell would submit the line; Claude Code's bracketed paste doesn't).
+`/bin/zsh`. stdin /dev/null. stdout copied as printed, minus trailing newlines (lead's ruling, stage 3: a pasted
+trailing newline would run the line in a plain shell).
 A grandchild that keeps stdout open past the timeout would hold the reader; SIGTERM goes only to the pid we spawned.
 
 ## Stage 3 plan: prove a quick take on the prod build with no keypress

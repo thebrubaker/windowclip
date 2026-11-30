@@ -28,8 +28,8 @@ import Foundation
     check("start sound once capture is live", sink.sounds == ["started"], "\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(1.5)
-    let expected = "Video feedback: \(take.output) (3.00 s)\n[00:00-00:02] hello there\n"
-    check("clipboard gets the command's output once, as printed", sink.copies == [expected],
+    let expected = "Video feedback: \(take.output) (3.00 s)\n[00:00-00:02] hello there"
+    check("clipboard gets the command's output once, trailing newlines trimmed", sink.copies == [expected],
           sink.copies.map { $0.debugDescription }.joined(separator: " | "))
     check("one ready sound", sink.sounds == ["started", "ready"], "\(sink.sounds)")
     check("pill: transcribing, then copied", pill.states.suffix(2) == ["finishing:Transcribing…", "done:Copied"],
@@ -81,7 +81,7 @@ import Foundation
     let second = s.phase
     pump(1.5)
     check("a new take while the last one transcribes", second == .recording && s.phase == .recording
-            && sink.copies.count == copies + 1 && sink.copies.last == "late\n" && pill.states.last == "recording",
+            && sink.copies.count == copies + 1 && sink.copies.last == "late" && pill.states.last == "recording",
           "phase=\(s.describe(s.phase)) copies=\(sink.copies.suffix(1)) pill=\(pill.states.suffix(3))")
     command = nil
     s.quickToggle(); pump(1.0); pump(4.7)

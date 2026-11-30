@@ -22,7 +22,7 @@ func plainShell(_ scratch: String) -> String {
 /// Stands in for `feedbacknotes transcript`: prints a header and one line.
 func standInCommand(_ scratch: String) -> String {
     let path = "\(scratch)/after-stop-stand-in"
-    try? "#!/bin/sh\nprintf 'Video feedback: %s (%s s)\\n[00:00-00:02] hello there\\n' \"$1\" \"$WINDOWCLIP_DURATION\"\n"
+    try? "#!/bin/sh\nprintf 'Video feedback: %s (%s s)\\n[00:00-00:02] hello there\\n\\n\\r\\n' \"$1\" \"$WINDOWCLIP_DURATION\"\n"
         .write(toFile: path, atomically: true, encoding: .utf8)
     chmod(path, 0o755)
     return path

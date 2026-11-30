@@ -172,12 +172,19 @@ final class AfterStopRunner {
                 } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     outcome = Self.fallback(video, reason: "after-stop command printed nothing" + (lastErr.map { ": \($0)" } ?? ""))
                 } else {
-                    outcome = Outcome(text: text, ok: true, detail: "copied \(out.count) bytes")
+                    let copied = Self.trimmingTrailingNewlines(text)
+                    outcome = Outcome(text: copied, ok: true, detail: "copied \(copied.utf8.count) bytes")
                 }
                 Log.write("quick", "after-stop: pid \(pid) exit \(status) in \(seconds) s; \(outcome.detail)")
                 completion(outcome)
             }
         }
+    }
+
+    static func trimmingTrailingNewlines(_ text: String) -> String {
+        var trimmed = Substring(text)
+        while let last = trimmed.last, last.isNewline { trimmed = trimmed.dropLast() }
+        return String(trimmed)
     }
 
     static func fallback(_ video: URL, reason: String) -> Outcome {
