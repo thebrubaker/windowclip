@@ -349,12 +349,16 @@ Usage:
   windowclip paths                  print the app, folder, socket and log this
                                     CLI talks to, as JSON
   windowclip quick [--on|--off] [--folder <dir>] [--prefix <p>]
-                   [--command <cmd> | --no-command] [--root <dir>]
+                   [--command <cmd> | --no-command]
+                   [--max-side <px> | --max-side full] [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
                                     what \`<cmd> <video path>\` printed. Off by
-                                    default; the app reads it at launch
+                                    default; the app reads it at launch.
+                                    --max-side caps the take's longer side
+                                    (default 1920; full = the display's own
+                                    pixels), read at every ⌘⇧; press
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,
   with its own folder, socket and log, instead of the installed app.
@@ -781,6 +785,16 @@ function runQuick(rest: string[]): never {
     else if (a === "--prefix") change.prefix = value();
     else if (a === "--command") change.command = value();
     else if (a === "--no-command") change.command = null;
+    else if (a === "--max-side") {
+      const v = value();
+      const n = Number(v);
+      if (v === "full") change.maxSide = null;
+      else if (Number.isInteger(n) && n >= 64) change.maxSide = n;
+      else {
+        console.error(`[windowclip] --max-side takes a whole number of pixels (64 or more) or "full"`);
+        process.exit(64);
+      }
+    }
     else if (a === "--root") root = resolve(value());
     else {
       console.error(`[windowclip] quick: unknown option ${a}`);
@@ -789,7 +803,7 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");

@@ -230,7 +230,7 @@ func syntheticWindowSetup(width: Int, height: Int) async throws -> CaptureSetup 
 }
 
 func syntheticDisplaySetup(width: Int, height: Int) throws -> CaptureSetup {
-    let (outW, outH) = displayOutputSize(pixelWidth: width, pixelHeight: height, hardwareAccepts: hardwareEncoderAccepts)
+    let (outW, outH) = displayOutputSize(pixelWidth: width, pixelHeight: height, maxSide: displayMaxSide, hardwareAccepts: hardwareEncoderAccepts)
     writeDiagnostic(Data("recorder: target synthetic display \(width)x\(height) px\n".utf8))
     let composer = try displayComposer(outW: outW, outH: outH)
     return CaptureSetup(makeSource: { try SyntheticSource(width: outW, height: outH, recorder: $0, queue: $1) },
@@ -252,7 +252,7 @@ func displayCaptureSetup(displayID: CGDirectDisplayID, content: SCShareableConte
 
     let pixelW = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())
     let pixelH = Int((filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded())
-    let (outW, outH) = displayOutputSize(pixelWidth: pixelW, pixelHeight: pixelH, hardwareAccepts: hardwareEncoderAccepts)
+    let (outW, outH) = displayOutputSize(pixelWidth: pixelW, pixelHeight: pixelH, maxSide: displayMaxSide, hardwareAccepts: hardwareEncoderAccepts)
     writeDiagnostic(Data("recorder: target display \(displayID) — \(pixelW)x\(pixelH) px\(excluded.isEmpty ? "" : ", excluding pid \(excluded[0].processID) \(excluded[0].applicationName)")\n".utf8))
 
     let config = SCStreamConfiguration()

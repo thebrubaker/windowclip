@@ -54,6 +54,8 @@ struct SessionRequest {
     var quick: Bool = false
     /// The quick take's after-stop command, read from the settings when it started.
     var afterStopCommand: String?
+    /// A screen take's longer side in pixels; nil is the display's own size.
+    var maxSide: Int?
 
     static let human = SessionRequest()
 }
@@ -227,7 +229,7 @@ final class SessionController {
         }
         let settings = quickSettings()
         let request = SessionRequest(source: .human, output: settings.outputURL(), quick: true,
-                                     afterStopCommand: settings.command)
+                                     afterStopCommand: settings.command, maxSide: settings.maxSide)
         beginCountdown(for: .display(display), request: request)
     }
 
@@ -439,9 +441,10 @@ final class SessionController {
             Log.write("take", "take \(takeNumber): source=\(request.source.isAgent ? "agent(\(request.source.label ?? ""))" : "human")"
                 + " \(targetDescription)"
                 + " output=\(output.path) (from: \(plan.outputFrom.rawValue))"
-                + (target.isDisplay ? " background=none (screen take)" : " background=\(background?.id ?? "<mesh gradient>") (from: \(backgroundOrigin))"))
+                + (target.isDisplay ? " background=none (screen take)" : " background=\(background?.id ?? "<mesh gradient>") (from: \(backgroundOrigin))")
+                + (request.maxSide.map { " maxSide=\($0)" } ?? ""))
             publishState()
-            try recorder.prepare(target: target, output: output, background: background?.url)
+            try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide)
         } catch {
             note("failed to start recorder: \(error.localizedDescription)")
             NSSound.beep()
@@ -692,6 +695,7 @@ final class SessionController {
             case nil: break
             }
             if self.request.quick { request["quick"] = true }
+            if let maxSide = self.request.maxSide { request["maxSide"] = maxSide }
             snapshot["request"] = request
         }
         snapshot["next"] = TakePlan.resolve(request: .human, isDisplay: false).payload

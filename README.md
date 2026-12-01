@@ -249,6 +249,14 @@ them at launch (`quick-record.json` in its support folder), so restart it after
 turning quick record on or off. Takes from `⌥⌘R`, the CLI and agents never run
 the command.
 
+Quick takes are for reading, not for showing, so they are smaller than other
+screen takes: the longer side is at most 1920 pixels (a 4K screen laid out at
+1920×1080 points records at 1920×1080), asked of ScreenCaptureKit at that size,
+with the bitrate scaled to match (12 Mbps target). `windowclip quick --max-side
+<px>` changes it, and `--max-side full` records the display's own pixels; it is
+the `maxSide` key in `quick-record.json` (`0` or `null` also mean full) and
+applies from the next `⌘⇧;`, no restart. Every other take keeps full resolution.
+
 **On `esc`:** it's a global hotkey, so it's grabbed from every other app while
 it's registered — which is why it's registered *only* for the seconds a pill is
 on screen and released in every exit path. Outside a session, `esc` is yours.

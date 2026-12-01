@@ -14,7 +14,12 @@ struct QuickRecordSettings: Equatable {
     /// Run as `<command> <video path>` through the user's login shell. Nil or
     /// blank: the clipboard gets the path.
     var command: String?
+    /// The take's longer side, in pixels. A feedback take is read, not watched,
+    /// so the default records a 4K screen at its 1920x1080 point size. Nil: the
+    /// display's full pixel size, like every other screen take.
+    var maxSide: Int? = QuickRecordSettings.defaultMaxSide
 
+    static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
 
     static func load(from url: URL = fileURL) -> QuickRecordSettings {
@@ -30,7 +35,22 @@ struct QuickRecordSettings: Equatable {
         if let command = json["command"] as? String, !command.trimmingCharacters(in: .whitespaces).isEmpty {
             settings.command = command
         }
+        settings.maxSide = maxSide(json["maxSide"])
         return settings
+    }
+
+    /// Absent or unreadable: the default. `0`, `null` or `"full"`: full size.
+    /// The recorder refuses less than 64.
+    static func maxSide(_ value: Any?) -> Int? {
+        switch value {
+        case nil: return defaultMaxSide
+        case is NSNull: return nil
+        case let text as String: return text == "full" ? nil : defaultMaxSide
+        case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID() && number.doubleValue == number.doubleValue.rounded():
+            let n = number.intValue
+            return n == 0 ? nil : n >= 64 ? n : defaultMaxSide
+        default: return defaultMaxSide
+        }
     }
 
     func outputURL(now: Date = Date()) -> URL {
@@ -40,6 +60,7 @@ struct QuickRecordSettings: Equatable {
     var payload: [String: Any] {
         var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": (folder ?? desktopDirectory()).path]
         p["command"] = command ?? NSNull()
+        p["maxSide"] = maxSide ?? NSNull()
         return p
     }
 }

@@ -81,3 +81,13 @@ A grandchild that keeps stdout open past the timeout would hold the reader; SIGT
   installed app, its socket or its support folder. Not proven: the pill's new states rendering (no window was shown),
   the real after-stop shell under launchd's environment, ⌘⇧; reaching the app.
 - Stage 3 (install + real takes): next, plan above.
+- Stage 4 (smaller quick takes), 2026-12-01. Joel's 12:40 take was 3840x2160 at ~18 Mbps, 1.7 GB. Now
+  `quick-record.json` `maxSide` (default 1920 when the key is absent; `0`/`null`/`"full"` = full size;
+  CLI `quick --max-side <px|full>`) → `SessionRequest.maxSide` → `Recorder.prepare(maxSide:)` →
+  env `RECORDER_MAX_SIDE` (set or REMOVED for every take, so an inherited value can't reach an ordinary take)
+  → `displayOutputSize(maxSide:)`. The capped size is what SCK is asked for (`config.width/height`), so
+  capture is cheaper too, and `displayBitrate` scales per pixel (40 Mbps cap → 12 Mbps target at 1080p).
+  Read at every ⌘⇧; press. Window takes ignore it (fixed 1920x1080). Proof: recorder suite size math +
+  a synthetic 3840x2160 display take with and without the env; session probe A (maxSide passed for quick,
+  nil for the next ⌥⌘R take, settings parsing) and B (real Recorder.swift: stand-in sees 1920 for quick,
+  `none` for an ordinary take even with RECORDER_MAX_SIDE in the app's own env).

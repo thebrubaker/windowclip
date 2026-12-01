@@ -27,6 +27,10 @@
 //                              carries n as a 16-block barcode along its top
 //                              edge. Default size 1600x1000 for a window
 //                              target, 1920x1080 for a display target.
+//   RECORDER_MAX_SIDE=<n>    — display targets only: the take's longer side
+//                              is at most n pixels, asked of ScreenCaptureKit
+//                              as well as the encoder (the app sets it for ⌘⇧;
+//                              quick takes). Unset: the display's own size.
 //   RECORDER_SOLID_RED=1     — probe mode: solid red bg, no shadow/padding,
 //                              used to verify alpha-through-compose end-to-end
 //   RECORDER_DISK_FLOOR_BYTES=<n> — stop and save once the output volume has
@@ -115,6 +119,14 @@ let syntheticSize: (width: Int, height: Int)?? = {
         exit(64)
     }
     return .some((w, h))
+}()
+let displayMaxSide: Int? = {
+    guard let raw = ProcessInfo.processInfo.environment["RECORDER_MAX_SIDE"], !raw.isEmpty else { return nil }
+    guard let n = Int(raw), n >= 64 else {
+        writeDiagnostic(Data("recorder: RECORDER_MAX_SIDE must be a whole number of pixels, 64 or more\n".utf8))
+        exit(64)
+    }
+    return n
 }()
 /// Controller mode: hold the take until SIGUSR1, and report lifecycle on stdout.
 /// Off by default so the direct/headless contract (and its stdout) is unchanged.

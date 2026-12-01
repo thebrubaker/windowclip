@@ -208,6 +208,21 @@ func sizeMath() {
         let got = displayOutputSize(pixelWidth: input.0, pixelHeight: input.1, hardwareAccepts: accepts)
         check("display \(input.0)x\(input.1) on \(encoder) encoder", got == want, "\(got.width)x\(got.height), want \(want.0)x\(want.1)")
     }
+    // RECORDER_MAX_SIDE (⌘⇧; quick takes): a smaller box, never a larger picture.
+    let capped: [((Int, Int), Int, String, (Int, Int) -> Bool, (Int, Int))] = [
+        ((3840, 2160), 1920, "any", any, (1920, 1080)),
+        ((2160, 3840), 1920, "any", any, (1080, 1920)),
+        ((3024, 1964), 1920, "any", any, (1920, 1246)),
+        ((5120, 2880), 1920, "none", { _, _ in false }, (1920, 1080)),
+        ((1280, 800), 1920, "any", any, (1280, 800)),
+        ((3840, 2160), 8192, "any", any, (3840, 2160)),
+        ((5120, 2880), 8192, "any", any, (4096, 2304)),
+    ]
+    for (input, side, encoder, accepts, want) in capped {
+        let got = displayOutputSize(pixelWidth: input.0, pixelHeight: input.1, maxSide: side, hardwareAccepts: accepts)
+        check("display \(input.0)x\(input.1) capped at \(side) on \(encoder) encoder", got == want,
+              "\(got.width)x\(got.height), want \(want.0)x\(want.1)")
+    }
     check("display bitrate is capped", displayBitrate(width: 4096, height: 2304) == DISPLAY_MAX_BITRATE,
           "\(displayBitrate(width: 4096, height: 2304))")
     check("1080p display bitrate matches window", displayBitrate(width: 1920, height: 1080) == WINDOW_BITRATE,
@@ -262,6 +277,48 @@ func fixedDuration() throws {
           String(format: "%.3f s (band 2.000-2.072)", d))
     let first = firstFrameIndex(t.output)
     check("ungated take starts at the first frame", first.map { $0 <= 2 } ?? false, "first frame #\(first.map(String.init) ?? "?")")
+}
+
+/// Width, height and average bit rate of the file's video track.
+func videoTrackFacts(_ path: String) -> (width: Int, height: Int, bitsPerSecond: Double)? {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    let sem = DispatchSemaphore(value: 0)
+    var facts: (Int, Int, Double)?
+    Task {
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let size = try? await track.load(.naturalSize), let rate = try? await track.load(.estimatedDataRate) {
+            facts = (Int(size.width), Int(size.height), Double(rate))
+        }
+        sem.signal()
+    }
+    sem.wait()
+    return facts
+}
+
+func fileBytes(_ path: String) -> Int { ((try? fm.attributesOfItem(atPath: path))?[.size] as? Int) ?? -1 }
+
+func maxSide() throws {
+    print("display take with RECORDER_MAX_SIDE")
+    let full = try Take("max-side-unset", target: "display:main", duration: 2, source: "synthetic:3840x2160")
+    let small = try Take("max-side-1920", target: "display:main", duration: 2, source: "synthetic:3840x2160",
+                         env: ["RECORDER_MAX_SIDE": "1920"])
+    let fullStatus = full.finish(timeout: 20), smallStatus = small.finish(timeout: 20)
+    let f = videoTrackFacts(full.output), q = videoTrackFacts(small.output)
+    func facts(_ t: Take, _ facts: (width: Int, height: Int, bitsPerSecond: Double)?) -> String {
+        guard let facts else { return "no video track" }
+        return String(format: "%dx%d, %.1f Mbps, %d bytes", facts.width, facts.height, facts.bitsPerSecond / 1e6, fileBytes(t.output))
+    }
+    check("unset: the display's own 3840x2160", fullStatus == 0 && f.map { $0.width == 3840 && $0.height == 2160 } == true,
+          facts(full, f))
+    check("1920: a 3840x2160 display comes out 1920x1080", smallStatus == 0 && q.map { $0.width == 1920 && $0.height == 1080 } == true,
+          facts(small, q))
+    check("1920: frames are asked for at 1920x1080, not scaled after", small.stderr.contains("starting capture 1920x1080 → compose 1920x1080"),
+          small.stderr.split(separator: "\n").first { $0.contains("starting capture") }.map(String.init) ?? "no start line")
+    let first = firstFrameIndex(small.output)
+    check("1920: the take still starts at its first frame", first.map { $0 <= 2 } ?? false, "first frame #\(first.map(String.init) ?? "?")")
+    let bad = try Take("max-side-bad", target: "display:main", duration: 1, source: "synthetic:3840x2160", env: ["RECORDER_MAX_SIDE": "32"])
+    let badStatus = bad.finish(timeout: 10)
+    check("a max side under 64 is a usage error", badStatus == 64 && !fm.fileExists(atPath: bad.output), describe(badStatus))
 }
 
 func handshakeAndGate() throws {
@@ -333,7 +390,7 @@ func writerFailure() throws {
 }
 
 sizeMath()
-for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, handshakeAndGate, stopBeforeFirstFrame,
+for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, handshakeAndGate, stopBeforeFirstFrame,
              parentDies, diskFloor, writerFailure] {
     do { try test() } catch { check("case ran", false, "\(error)") }
 }

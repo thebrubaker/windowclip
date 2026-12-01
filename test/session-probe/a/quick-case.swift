@@ -11,6 +11,16 @@ import Foundation
             && loaded.folder?.path == NSHomeDirectory() + "/Scratch/x" && !missing.enabled,
           "loaded=\(loaded.payload) missing.enabled=\(missing.enabled)")
 
+    func maxSide(_ json: String) -> Int? {
+        try? Data(json.utf8).write(to: file)
+        return QuickRecordSettings.load(from: file).maxSide
+    }
+    let sides = [loaded.maxSide, missing.maxSide, maxSide(#"{"maxSide": 1280}"#), maxSide(#"{"maxSide": 0}"#),
+                 maxSide(#"{"maxSide": null}"#), maxSide(#"{"maxSide": "full"}"#), maxSide(#"{"maxSide": 10}"#),
+                 maxSide(#"{"maxSide": true}"#)]
+    check("quick-record.json maxSide: default 1920; a number; 0, null or \"full\" is full size; junk is the default",
+          sides == [1920, 1920, 1280, nil, nil, nil, 1920, 1920], "\(sides.map { $0.map(String.init) ?? "full" })")
+
     var command: String? = standInCommand(scratch)
     let sink = quickSetup(s, scratch: scratch, command: { command })
     let folder = "\(scratch)/quick/"
@@ -25,6 +35,7 @@ import Foundation
           Recorder.targets.last == "display:7" && take.output.hasPrefix(folder + "feedback-") && take.background == "<none>"
             && pill.shownEscapeHints.last == false,
           "target=\(Recorder.targets.last ?? "-") output=\(take.output) bg=\(take.background)")
+    check("quick take asks for the smaller size", Recorder.maxSides.last == .some(1920), "\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
     check("start sound once capture is live", sink.sounds == ["started"], "\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(1.5)
@@ -40,8 +51,10 @@ import Foundation
     let after = Recorder.prepares.last!
     check("hotkey take after a quick take is a plain one",
           Recorder.targets.last == "\(w.id)" && after.output == Recorder.defaultPath && after.background == "/bg/1B.png"
-            && pill.shownEscapeHints.last == true && sink.copies.count == 1 && sink.sounds.count == 2,
-          "target=\(Recorder.targets.last ?? "-") output=\(after.output) bg=\(after.background) copies=\(sink.copies.count)")
+            && pill.shownEscapeHints.last == true && sink.copies.count == 1 && sink.sounds.count == 2
+            && Recorder.maxSides.last == .some(nil),
+          "target=\(Recorder.targets.last ?? "-") output=\(after.output) bg=\(after.background) copies=\(sink.copies.count)"
+            + " maxSide=\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
 
     func quickTake(_ label: String, _ cmd: String?, stopWith stop: (() -> Void)? = nil) -> (output: String, copy: String?, sound: String?) {
         command = cmd
