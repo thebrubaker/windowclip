@@ -9,7 +9,7 @@ import VideoToolbox
 
 // MARK: - Capture flow
 
-func setupAudioCapture(recorder: Recorder) throws -> AVCaptureSession {
+func setupAudioCapture(recorder: Recorder) throws -> (session: AVCaptureSession, device: AVCaptureDevice) {
     let session = AVCaptureSession()
     guard let device = AVCaptureDevice.default(for: .audio) else {
         throw NSError(domain: "recorder", code: 10, userInfo: [
@@ -29,7 +29,7 @@ func setupAudioCapture(recorder: Recorder) throws -> AVCaptureSession {
         throw NSError(domain: "recorder", code: 12, userInfo: [NSLocalizedDescriptionKey: "can't add audio output"])
     }
     session.addOutput(output)
-    return session
+    return (session, device)
 }
 
 protocol FrameSource {

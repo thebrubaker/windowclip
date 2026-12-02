@@ -78,6 +78,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
     var takeLimitSeconds: Double?
     /// Fired once, when the take has run its requested length.
     var onTakeComplete: () -> Void = {}
+    /// Set before audio starts; read only on the audio queue.
+    var meter: MicMeter?
     /// Touched only from the single serial sample-handler queue.
     private var armedReported = false
     private var takeCompleteFired = false
@@ -199,8 +201,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
     // MARK: AVCaptureAudioDataOutputSampleBufferDelegate
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let audioInput = audioInput else { return }
+        handleAudio(sampleBuffer)
+    }
+
+    /// Every audio buffer, from the microphone or the synthetic source. The meter
+    /// sees it before the gate, so the level is live during warm-up too.
+    func handleAudio(_ sampleBuffer: CMSampleBuffer) {
         guard sampleBuffer.isValid else { return }
+        meter?.consume(sampleBuffer)
+        guard let audioInput = audioInput else { return }
 
         writerLock.lock()
         let started = sessionStarted

@@ -19,6 +19,12 @@
 //   RECORDER_BG_IMAGE=<path> — background image, scale-to-fill + centre crop;
 //                              unset, empty or undecodable → mesh gradient
 //   RECORDER_NO_AUDIO=1      — skip mic capture
+//   RECORDER_AUDIO_SOURCE=synthetic:tone[:<dBFS>] | synthetic:silence
+//                            — test input: a generated 440 Hz sine (RMS -20
+//                              dBFS unless given) or digital silence stands in
+//                              for the microphone, which is never opened. It
+//                              is written to the file like mic audio, and
+//                              overrides RECORDER_NO_AUDIO.
 //   RECORDER_EXCLUDE_PID=<n> — display capture leaves this process's windows
 //                              out of the frames (the app passes its own pid,
 //                              so its pill never appears in a screen recording)
@@ -55,6 +61,12 @@
 //                                windowclip:armed      capture is live and
 //                                                        real frames are arriving
 //                                windowclip:capturing  the take has begun
+//                              and, about the audio, from warm-up on:
+//                                windowclip:mic open <device name>
+//                                windowclip:mic none <reason>  no audio track
+//                                windowclip:mic lost <reason>  device gone mid-take
+//                                windowclip:level <dBFS>  about 12 a second (MicMeter)
+//                                windowclip:mic silent / windowclip:mic sound
 //                              This exists so a caller can pay the (variable,
 //                              occasionally multi-second) start-up cost BEFORE
 //                              the user's clock starts, instead of subtracting
@@ -103,7 +115,14 @@ guard args.count >= 4,
 let outputPath = args[3]
 let partialURL = partialPath(for: outputPath, pid: getpid())
 let excludedPID = ProcessInfo.processInfo.environment["RECORDER_EXCLUDE_PID"].flatMap { pid_t($0) }
-let captureAudio = ProcessInfo.processInfo.environment["RECORDER_NO_AUDIO"] != "1"
+let audioSource: AudioSourceChoice = {
+    guard let choice = AudioSourceChoice.parse(ProcessInfo.processInfo.environment["RECORDER_AUDIO_SOURCE"]) else {
+        writeDiagnostic(Data("recorder: RECORDER_AUDIO_SOURCE must be synthetic:tone, synthetic:tone:<dBFS from -100 to 0> or synthetic:silence\n".utf8))
+        exit(64)
+    }
+    return choice
+}()
+let captureAudio = audioSource != .microphone || ProcessInfo.processInfo.environment["RECORDER_NO_AUDIO"] != "1"
 let probeSolidRed = ProcessInfo.processInfo.environment["RECORDER_SOLID_RED"] == "1"
 let syntheticSize: (width: Int, height: Int)?? = {
     guard let raw = ProcessInfo.processInfo.environment["RECORDER_SOURCE"], !raw.isEmpty else { return nil }
@@ -160,6 +179,15 @@ func emitLifecycle(_ event: String) {
     writeLifecycle(Data("windowclip:\(event)\n".utf8))
 }
 
+func oneLine(_ text: String) -> String {
+    text.split(whereSeparator: \.isNewline).joined(separator: " ")
+}
+
+func announceMic(_ name: String) {
+    writeDiagnostic(Data("recorder: mic \(name)\n".utf8))
+    emitLifecycle("mic open \(oneLine(name))")
+}
+
 func run() async throws {
     let setup: CaptureSetup
     if let synthetic = syntheticSize {
@@ -189,11 +217,41 @@ func run() async throws {
     let source = try setup.makeSource(recorder, videoQueue)
 
     var audioSession: AVCaptureSession? = nil
+    var syntheticAudio: SyntheticAudioSource? = nil
+    var audioObservers: [NSObjectProtocol] = []
+    let micLost: (String) -> Void = { reason in
+        writeDiagnostic(Data("recorder: mic lost: \(reason)\n".utf8))
+        emitLifecycle("mic lost \(oneLine(reason))")
+    }
     if captureAudio {
-        do { audioSession = try setupAudioCapture(recorder: recorder) }
-        catch {
-            writeDiagnostic(Data("recorder: audio setup failed, recording silently: \(error.localizedDescription)\n".utf8))
+        recorder.meter = MicMeter(emit: emitLifecycle)
+        switch audioSource {
+        case let .synthetic(level):
+            let queue = DispatchQueue(label: "windowclip.recorder.audio", qos: .userInteractive)
+            syntheticAudio = try SyntheticAudioSource(dBFS: level, queue: queue) { recorder.handleAudio($0) }
+            announceMic(audioSource.deviceName)
+        case .microphone:
+            do {
+                let (session, device) = try setupAudioCapture(recorder: recorder)
+                audioSession = session
+                announceMic(device.localizedName)
+                audioObservers.append(NotificationCenter.default.addObserver(
+                    forName: AVCaptureDevice.wasDisconnectedNotification, object: device, queue: nil
+                ) { _ in micLost("\(device.localizedName) disconnected") })
+                audioObservers.append(NotificationCenter.default.addObserver(
+                    forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+                ) { note in
+                    let error = note.userInfo?[AVCaptureSessionErrorKey] as? Error
+                    micLost(error?.localizedDescription ?? "capture session error")
+                })
+            } catch {
+                writeDiagnostic(Data("recorder: audio setup failed, recording silently: \(error.localizedDescription)\n".utf8))
+                emitLifecycle("mic none \(oneLine(error.localizedDescription))")
+            }
         }
+    } else {
+        writeDiagnostic(Data("recorder: no mic (RECORDER_NO_AUDIO)\n".utf8))
+        emitLifecycle("mic none RECORDER_NO_AUDIO")
     }
 
     // Stop trigger: either fixed duration elapses, signal fires (SIGTERM/SIGINT),
@@ -309,8 +367,9 @@ func run() async throws {
         if !started { signalStop("no frames within \(Int(STARTUP_WATCHDOG_S))s") }
     }
 
-    writeDiagnostic(Data("recorder: starting capture \(pxW)x\(pxH) → compose \(outW)x\(outH)\(probeSolidRed ? " [SOLID-RED PROBE]" : "")\(captureAudio ? " + mic" : " (no audio)") duration=\(durationS == 0 ? "open-ended" : "\(durationS)s")\n".utf8))
+    writeDiagnostic(Data("recorder: starting capture \(pxW)x\(pxH) → compose \(outW)x\(outH)\(probeSolidRed ? " [SOLID-RED PROBE]" : "")\(captureAudio ? " + \(audioSource == .microphone ? "mic" : audioSource.deviceName)" : " (no audio)") duration=\(durationS == 0 ? "open-ended" : "\(durationS)s")\n".utf8))
     audioSession?.startRunning()
+    syntheticAudio?.startRunning()
     try await source.start()
 
     writeDiagnostic(Data("recorder: ready\n".utf8))
@@ -333,6 +392,8 @@ func run() async throws {
     writeDiagnostic(Data("recorder: stopping stream...\n".utf8))
     try await source.stop()
     audioSession?.stopRunning()
+    syntheticAudio?.stopRunning()
+    audioObservers.forEach(NotificationCenter.default.removeObserver)
 
     if stopLock.withLock({ discard }) {
         discardTake(recorder: recorder, partial: partialURL, output: outputPath)

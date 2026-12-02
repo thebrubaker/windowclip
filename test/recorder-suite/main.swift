@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Foundation
 
@@ -71,12 +72,18 @@ final class Take {
         let stdout = Pipe(), stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr
+        // An empty read is end of file; a handler left installed then fires
+        // forever and spins a core per finished take.
         stdout.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let s = String(decoding: h.availableData, as: UTF8.self)
+            let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil; return }
+            let s = String(decoding: data, as: UTF8.self)
             self?.lock.withLock { self?.out += s }
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let s = String(decoding: h.availableData, as: UTF8.self)
+            let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil; return }
+            let s = String(decoding: data, as: UTF8.self)
             self?.lock.withLock { self?.err += s }
         }
         try process.run()
@@ -389,9 +396,122 @@ func writerFailure() throws {
           "\(describe(status)), \(lines) startWriting line(s), last: \(t.stderr.split(separator: "\n").last ?? "-")")
 }
 
+/// RMS of the file's audio track in dBFS, decoded to float, leaving out the first
+/// and last 0.1 s; nil when there is no audio track. ExtAudioFile, because an
+/// AVAssetReader decoding audio blocked forever with the main thread waiting on it.
+func audioRMS(_ path: String) -> Double? {
+    var file: ExtAudioFileRef?
+    guard ExtAudioFileOpenURL(URL(fileURLWithPath: path) as CFURL, &file) == noErr, let file else { return nil }
+    defer { ExtAudioFileDispose(file) }
+    var client = AudioStreamBasicDescription(
+        mSampleRate: 44100, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+    guard ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat,
+                                  UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &client) == noErr else { return nil }
+    var samples: [Float] = []
+    var chunk = [Float](repeating: 0, count: 4096)
+    while true {
+        var frames: UInt32 = 4096
+        let status: OSStatus = chunk.withUnsafeMutableBytes { raw in
+            var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+                mNumberChannels: 1, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress))
+            return ExtAudioFileRead(file, &frames, &list)
+        }
+        guard status == noErr else { return nil }
+        if frames == 0 { break }
+        samples += chunk[0..<Int(frames)]
+    }
+    let edge = 4410
+    guard samples.count > 4 * edge else { return nil }
+    let middle = samples[edge..<(samples.count - edge)]
+    let meanSquare = middle.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(middle.count)
+    return meanSquare > 0 ? 10 * log10(meanSquare) : -.infinity
+}
+
+func levels(_ stdout: String) -> [Double] {
+    stdout.split(separator: "\n").compactMap { $0.hasPrefix("windowclip:level ") ? Double($0.dropFirst("windowclip:level ".count)) : nil }
+}
+
+func median(_ values: [Double]) -> Double? {
+    guard !values.isEmpty else { return nil }
+    return values.sorted()[values.count / 2]
+}
+
+func lines(_ stdout: String, _ prefix: String) -> [String] {
+    stdout.split(separator: "\n").map(String.init).filter { $0.hasPrefix(prefix) }
+}
+
+/// A gated 2 s display take whose audio is `source`; the suite's default
+/// RECORDER_NO_AUDIO=1 stays set, so nothing here can open a microphone.
+func gatedAudioTake(_ name: String, audio: String?, seconds: Double = 2) throws -> (Take, Int32?) {
+    let t = try Take(name, target: "display:main", duration: seconds, source: "synthetic:640x360", handshake: true,
+                     env: audio.map { ["RECORDER_AUDIO_SOURCE": $0] } ?? [:])
+    _ = t.waitForLine("windowclip:armed", timeout: 10)
+    t.signal(SIGUSR1)
+    return (t, t.finish(timeout: seconds + 15))
+}
+
+func micMeter() throws {
+    print("mic level and mic lines (RECORDER_AUDIO_SOURCE)")
+    for want in [-20.0, -40.0] {
+        let (t, status) = try gatedAudioTake("tone\(Int(want))", audio: "synthetic:tone:\(Int(want))")
+        let meter = levels(t.stdout)
+        let m = median(meter)
+        let file = audioRMS(t.output)
+        let label = String(format: "%.1f", want)
+        check("tone \(label): the device line names the synthetic tone, never a microphone",
+              lines(t.stdout, "windowclip:mic open") == ["windowclip:mic open synthetic tone \(label) dBFS"]
+                  && t.stderr.contains("recorder: mic synthetic tone") && !t.stderr.contains("audio setup failed"),
+              lines(t.stdout, "windowclip:mic").joined(separator: " | "))
+        check("tone \(label): about 12 level lines a second", meter.count >= 20,
+              "\(meter.count) lines over a 2 s take plus warm-up")
+        check("tone \(label): the meter reads the tone", m.map { abs($0 - want) <= 0.5 } ?? false,
+              "median \(m.map { String(format: "%.2f", $0) } ?? "none"), range \(meter.min().map { String(format: "%.1f", $0) } ?? "-")…\(meter.max().map { String(format: "%.1f", $0) } ?? "-")")
+        check("tone \(label): the file's audio track carries the same level", status == 0 && file.map { abs($0 - want) <= 1 } ?? false,
+              "\(describe(status)), file RMS \(file.map { String(format: "%.2f", $0) } ?? "no audio track") dBFS")
+        check("tone \(label): meter and file agree within 1 dB", m != nil && file != nil && abs(m! - file!) <= 1,
+              String(format: "meter %.2f, file %.2f", m ?? .nan, file ?? .nan))
+        check("tone \(label): never reported silent", lines(t.stdout, "windowclip:mic silent").isEmpty, "no mic silent line")
+    }
+
+    let (quiet, quietStatus) = try gatedAudioTake("silence", audio: "synthetic:silence", seconds: 4)
+    let quietLevels = levels(quiet.stdout)
+    check("silence: one mic silent line, after 3 s of audio", quietStatus == 0 && lines(quiet.stdout, "windowclip:mic silent").count == 1
+              && quiet.stderr.contains("recorder: mic silent"),
+          "\(describe(quietStatus)), \(lines(quiet.stdout, "windowclip:mic silent").count) mic silent line(s)")
+    let silentAt = quiet.stdout.split(separator: "\n").firstIndex { $0 == "windowclip:mic silent" }
+    let levelsBefore = silentAt.map { quiet.stdout.split(separator: "\n")[..<$0].filter { $0.hasPrefix("windowclip:level ") }.count } ?? 0
+    // Each synthetic level line covers 4 buffers of 1024 frames at 48 kHz.
+    let secondsBefore = Double(levelsBefore * 4 * 1024) / 48_000
+    check("silence: not before 3 s of audio", secondsBefore >= 2.9,
+          String(format: "%d level lines (%.2f s of audio) came before it", levelsBefore, secondsBefore))
+    check("silence: the meter sits on its floor", !quietLevels.isEmpty && quietLevels.allSatisfy { $0 <= -119.9 },
+          "\(quietLevels.count) lines, max \(quietLevels.max().map { String($0) } ?? "-")")
+
+    let (none, noneStatus) = try gatedAudioTake("no-audio", audio: nil)
+    check("RECORDER_NO_AUDIO: mic none, no level lines, no audio track",
+          noneStatus == 0 && lines(none.stdout, "windowclip:mic") == ["windowclip:mic none RECORDER_NO_AUDIO"]
+              && levels(none.stdout).isEmpty && audioRMS(none.output) == nil,
+          "\(describe(noneStatus)), \(lines(none.stdout, "windowclip:mic").joined(separator: " | ")), \(levels(none.stdout).count) level lines")
+
+    let headless = try Take("tone-headless", target: "display:main", duration: 2, source: "synthetic:640x360",
+                            env: ["RECORDER_AUDIO_SOURCE": "synthetic:tone"])
+    let headlessStatus = headless.finish(timeout: 15)
+    let headlessFile = audioRMS(headless.output)
+    check("without the handshake stdout stays empty, and the tone still reaches the file",
+          headlessStatus == 0 && headless.stdout.isEmpty && headlessFile.map { abs($0 + 20) <= 1 } ?? false,
+          "\(describe(headlessStatus)), \(headless.stdout.count) stdout bytes, file RMS \(headlessFile.map { String(format: "%.2f", $0) } ?? "none")")
+
+    for bad in ["synthetic:tone:5", "synthetic:hum", "mic"] {
+        let t = try Take("audio-bad-\(bad.replacingOccurrences(of: ":", with: "-"))", duration: 1, env: ["RECORDER_AUDIO_SOURCE": bad])
+        let status = t.finish(timeout: 10)
+        check("RECORDER_AUDIO_SOURCE=\(bad) is a usage error", status == 64 && !fm.fileExists(atPath: t.output), describe(status))
+    }
+}
+
 sizeMath()
 for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, handshakeAndGate, stopBeforeFirstFrame,
-             parentDies, diskFloor, writerFailure] {
+             parentDies, diskFloor, writerFailure, micMeter] {
     do { try test() } catch { check("case ran", false, "\(error)") }
 }
 print("recorder suite: \(failures) failing, \(expectedFailures) known failing, \(unexpectedPasses) unexpectedly passing")

@@ -3,6 +3,13 @@
 Branch `feat/record-hotkey`, worktree `~/Code/stage-studio-record-hotkey`, from `origin/main` `38f758c`.
 A fresh engineer starts here plus the code. Read `CLAUDE.md` first.
 
+## Follow-on: Esc cancel and the mic HUD (branch `feat/quick-cancel-hud`, worktree `~/Code/stage-studio-quick-hud`, off `ed90899`)
+Joel, 2026-12-02: Esc should cancel an unwanted quick take, with nothing copied to the clipboard. He also wants to see while a take runs that his voice is being captured, with the recording itself kept clean.
+- Rulings (lead, 2026-12-02): the meter goes on quick takes only (⌥⌘R later, if he wants it). Cancel moves the take to the Trash, not destroy. The pill shows the device the recorder actually opened, with no expectation of which mic it should be. No live transcript; that's an open question for Joel. The pill-absence check happens at the test drive (no looking at his old takes). Esc (stage 2) waits for Joel's yes: quick takes are display takes, and on 2026-11-12 (`f4ef08f`) he ruled that display takes leave Esc alone.
+- Stages: 2 Esc cancel (on hold), 3 recorder level and mic lines (done), 4 the pill meter UI, 5 install and test drive with Joel.
+- Recorder contract added in stage 3 (handshake stdout only, from warm-up on): `windowclip:mic open <name>`, `mic none <reason>`, `mic lost <reason>`, `level <dBFS>` (about 12 a second), `mic silent` (below -80 dBFS for 3 s of audio) and `mic sound`. Joel's take 5 on 2026-12-02 measured a floor of about -66 dBFS between words and -44 to -36 dBFS for speech (0.5 s RMS windows), so -80 means a dead input, not a quiet room. The mini has no built-in mic; its inputs are `USB MIC/INPUT Adapter` (the default on 2026-12-02), `Shure MV7` and `MOTIV Mix Virtual`.
+- Stage 3 proof: the recorder suite on synthetic audio. Not proven: real mic buffers (whose format is logged as `recorder: mic format …` on the first buffer) and `mic lost` (the device-disconnect and session-error observers). Both wait for the test drive.
+
 ## What it is for
 Joel talks over his screen and points; an agent reads the video with `feedbacknotes`.
 Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘⇧; stops, paste.
