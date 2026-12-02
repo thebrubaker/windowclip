@@ -1,0 +1,47 @@
+# Self-improvement log — windowclip-engineer
+
+Last meta-review: 2026-12-02 (log started 2026-11-13)
+
+## 2026-11-13 — first project memories
+- **Change:** four memories written in the lead's memory stage: testability-program, stage-handover-by-plan-file, second-instance-audit, stella-from-the-m3
+- **Where:** memory
+- **Trigger:** first dispatch (plan plus stage A), handed over at about 250k tokens
+- **Type:** scenario
+- **Revisit hypothesis:** the next engineer on this program starts from PLAN.md without asking the lead for a retyped brief. A second-instance question gets answered by tracing singletons, not by trying a sandboxed HOME.
+
+## Pending (light pass, 2026-11-13)
+- Doc commands run verbatim caught a trap that sat in my own agent definition (zsh `log` builtin). n=1. If verbatim runs keep finding traps in a definition or brief, consider making it a standing step in the agent definition's Proof section.
+
+## 2026-11-13 — stages B and C memories
+- **Change:** three memories (tests that pass on broken code, H.264 encoder limits, synthetic seam and PSNR floors); refreshed testability-program
+- **Where:** memory
+- **Trigger:** the parent-death case went green twice on unfixed code; ffmpeg's -12903 had misled the plan's size rule
+- **Type:** scenario
+- **Revisit hypothesis:** the next death, signal or failure case gets seen red by hand before it's trusted, and nobody re-derives the macroblock rule
+
+## Pending (light pass, 2026-11-13, stages B and C)
+- **Missing instrument (proposed, not built):** I wrote the A/B PSNR comparison (N takes per recorder build, ffmpeg `psnr` against take 1, average and per-frame minimum, a control build) inline twice: synthetic frames in B, a real window in C. The first version's md5 column lied. A committed `test/ab-compare.sh <recorderA> <recorderB> <target> [n]` would cost about 30 lines. It would have saved rebuilding the rig in each stage and the untrusted column. Build it the next time a stage needs an A/B.
+- zsh traps bit twice in one session (`PIPESTATUS`, an unsplit `$G`) despite the global CLAUDE.md warning. n=1 for this agent. If it recurs, run multi-step probes under `bash -c`, or name it in the agent definition.
+
+## 2026-11-13 — light pass after stages D and E (pending)
+- **pending, instrument:** a `test/compile.sh [arch]` that runs `identity.sh swift` and then swiftc on app/Sources, printing only `error:` lines. I hand-rolled this mktemp + table + swiftc chain at least 5 times in D and E, and the first filter was wrong (it grepped `error`). Proposed, not built. It would have prevented the noisy context dumps and the misleading filter.
+- **pending, scenario:** I overran the "checkpoint at about 20 minutes" mark by a few minutes, twice, to hand over a committed tree instead of a dirty one. The lead didn't object either time. That's n=1, so it isn't a rule.
+
+## 2026-12-02 — quick HUD stages 1 and 3 (full pass, first meta-review)
+- **Change:** a new memory, quick-cancel-hud (Esc is Joel's ruling in f4ef08f; VoiceInk's double Esc is the model, source at ~/Code/voiceink-src; mic floor -66 dBFS). macos-verification-traps gained three traps (a grep filter hid a missing pnpm; AVAssetReader hung, use ExtAudioFile instead; an EOF readabilityHandler spins). mini-daily-machine gained its audio inputs and test time. A new feedback memory, token-estimates.
+- **Where:** memory
+- **Trigger:** the lead's brief said "no pill" and read Joel's "press it twice" as his terminal reacting; the log and VoiceInk's source settled both. The suite hung at 1700% CPU. The recorder binary looked rebuilt but wasn't. I reported 150k tokens; the harness counted 293k, and stage 4 went to a fresh engineer.
+- **Type:** scenario (each n=1), except that the testimony check against the log is now n=2 with the first-launch note in mini-daily-machine
+- **Revisit hypothesis:** the next Esc or keyboard plan cites f4ef08f without re-deriving it; no filtered build is reported done without checking the artifact; my checkpoint token figures land within about 30% of the harness count.
+
+## 2026-12-02 — look-back
+- **Recall:** used this run were tests-that-pass-on-broken-code (it drove the 5 mutant controls, and every one went red where it should), stage-handover-by-plan-file (QUICK-RECORD.md updated each stage) and macos-verification-traps (`grep error:`). Not needed: second-instance-audit, stella, h264, PSNR. They are domain-specific, not dead.
+- **Friction:** `sd` treats a replacement that starts with `- ` as a flag and exits non-zero, changing nothing. Hit once while editing MEMORY.md; n=1, use Edit for markdown list lines.
+- **Pending zsh item (11-13):** no recurrence. I ran multi-step probes under `bash -c` this time. Leave it pending.
+- **Proposed instruments still unbuilt:** ab-compare.sh and compile.sh. Neither recurred (no A/B, no app compile this run).
+
+## 2026-12-02 — missing instrument: a mutant runner (proposed, recurred)
+- **Change:** proposed `test/mutant.sh <suite run.sh> <file in cmd/ or app/> <find> <replace>`, about 25 lines. It copies the tree to mktemp, applies one literal replacement, refuses unless exactly one line differs (and prints that diff), runs the suite on the copy, and exits 0 only if the suite FAILED, printing the FAIL lines.
+- **Where:** instrument (proposed, not built: out of this brief's scope at the wrap-up)
+- **Trigger:** I hand-rolled 5 mutant trees this run (cp -R, an sd edit, diff, run.sh <tree>, grep FAIL), and one sd edit needed an -A fallback. Stage C did the same by hand, and CLAUDE.md carries it as a manual recipe (`guard true else {`). That makes n=2 across sessions.
+- **Revisit hypothesis:** if built, positive controls become one line each and the "exactly one line changed" claim is checked by the tool, not by my eye. If I hand-roll a mutant a third time, escalate to the lead instead of re-logging.
