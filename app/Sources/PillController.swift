@@ -42,6 +42,9 @@ final class PillController {
     /// Set before `show` — decides whether the pill wears its agent treatment.
     var source: SessionSource = .human
     var showsEscapeHint = true
+    /// Quick takes only. Its levels redraw the meter alone; the panel's size
+    /// and position never change for them.
+    var mic: PillMic?
 
     /// Invalidates in-flight fades. Without it, a fade that gets cancelled
     /// mid-flight still runs its completion handler and hides the pill.
@@ -141,6 +144,7 @@ final class PillController {
             showMidline: showMidline,
             freezeAnimation: freezeAnimation,
             forceHover: forceHover,
+            mic: mic,
             onStop: { [weak self] in self?.onStop() },
             onReveal: { [weak self] url in self?.onReveal(url) },
             onHoverChanged: { [weak self] hovering in self?.onHoverChanged(hovering) }

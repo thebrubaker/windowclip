@@ -9,7 +9,8 @@ import Foundation
     let fm = FileManager.default
     let w = CapturableWindow(id: 5583, app: "Onlook")
     let out = URL(fileURLWithPath: "\(scratch)/take.mp4")
-    let s = SessionController(pill: PillController())
+    let pill = PillController()
+    let s = SessionController(pill: pill)
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: out) { _ in }
     pump(3.6); s.requestStop { _ in }; pump(1.0)
@@ -36,6 +37,7 @@ import Foundation
           fm.fileExists(atPath: keeper.path) ? "keeper.mp4 still there" : "keeper.mp4 DELETED")
 
     quickCasesB(s, scratch: scratch)
+    micCasesB(s, pill: pill, scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }

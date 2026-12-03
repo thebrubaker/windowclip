@@ -401,6 +401,9 @@ final class SessionController {
 
         pill.source = source
         pill.showsEscapeHint = claimsEscape
+        let mic = request.quick ? PillMic() : nil
+        pill.mic = mic
+        recorder.onMic = { [weak mic] event in mic?.apply(event) }
         if request.quick {
             // No countdown: the take starts the moment capture arms (~0.5 s).
             pill.show(.starting)

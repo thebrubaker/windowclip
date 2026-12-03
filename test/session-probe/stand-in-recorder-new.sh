@@ -6,6 +6,11 @@ partial="$(dirname "$out")/.$(basename "${out%.*}").partial-$$.mp4"
 trap 'mv "$partial" "$out"; exit 0' TERM
 trap 'rm -f "$partial"; exit 2' USR2
 trap 'echo windowclip:capturing; echo "take $$ max=${RECORDER_MAX_SIDE:-none}" > "$partial"' USR1
+# STANDIN_MIC: mic and level lines to print during warm-up, separated by "|".
+if [[ -n "${STANDIN_MIC:-}" ]]; then
+  IFS='|' read -ra mic_lines <<< "$STANDIN_MIC"
+  for line in "${mic_lines[@]}"; do echo "windowclip:$line"; done
+fi
 sleep "${STANDIN_ARM_DELAY:-0}"
 echo windowclip:armed
 while true; do sleep 0.05; done

@@ -39,6 +39,8 @@ final class Recorder {
     /// Called on the main actor once capture is proven live and frames are
     /// arriving — the moment it becomes honest to start the user's clock.
     var onArmed: () -> Void = {}
+    /// Called on the main actor for each mic and level line, from warm-up on.
+    var onMic: (MicEvent) -> Void = { _ in }
 
     /// True once the recorder has reported a real frame. Until then a `go()`
     /// would start a clock the capture cannot yet honour.
@@ -209,7 +211,7 @@ final class Recorder {
         case "capturing":
             note("recorder capturing")
         default:
-            break
+            if let mic = MicEvent(lifecycle: event) { onMic(mic) }
         }
     }
 
@@ -241,6 +243,7 @@ final class Recorder {
     func finishBeforeExit(timeout: TimeInterval) -> Int32? {
         onExit = { _ in }
         onArmed = {}
+        onMic = { _ in }
         guard let process, process.isRunning else { return nil }
         process.terminate()
         let deadline = Date().addingTimeInterval(timeout)
@@ -264,6 +267,7 @@ final class Recorder {
     func cancel() {
         onExit = { _ in }
         onArmed = {}
+        onMic = { _ in }
         isArmed = false
         if let process, process.isRunning {
             kill(process.processIdentifier, SIGUSR2)

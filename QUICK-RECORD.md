@@ -6,9 +6,26 @@ A fresh engineer starts here plus the code. Read `CLAUDE.md` first.
 ## Follow-on: Esc cancel and the mic HUD (branch `feat/quick-cancel-hud`, worktree `~/Code/stage-studio-quick-hud`, off `ed90899`)
 Joel, 2026-12-02: Esc should cancel an unwanted quick take, with nothing copied to the clipboard. He also wants to see while a take runs that his voice is being captured, with the recording itself kept clean.
 - Rulings (lead, 2026-12-02): the meter goes on quick takes only (⌥⌘R later, if he wants it). Cancel moves the take to the Trash, not destroy. The pill shows the device the recorder actually opened, with no expectation of which mic it should be. No live transcript; that's an open question for Joel. The pill-absence check happens at the test drive (no looking at his old takes). Esc (stage 2) waits for Joel's yes: quick takes are display takes, and on 2026-11-12 (`f4ef08f`) he ruled that display takes leave Esc alone.
-- Stages: 2 Esc cancel (on hold), 3 recorder level and mic lines (done), 4 the pill meter UI, 5 install and test drive with Joel.
+- Stages: 2 Esc cancel (on hold), 3 recorder level and mic lines (done), 4 the pill meter UI (done, see "Stage 4 as built"), 5 install and test drive with Joel.
 - Recorder contract added in stage 3 (handshake stdout only, from warm-up on): `windowclip:mic open <name>`, `mic none <reason>`, `mic lost <reason>`, `level <dBFS>` (about 12 a second), `mic silent` (below -80 dBFS for 3 s of audio) and `mic sound`. Joel's take 5 on 2026-12-02 measured a floor of about -66 dBFS between words and -44 to -36 dBFS for speech (0.5 s RMS windows), so -80 means a dead input, not a quiet room. The mini has no built-in mic; its inputs are `USB MIC/INPUT Adapter` (the default on 2026-12-02), `Shure MV7` and `MOTIV Mix Virtual`.
 - Stage 3 proof: the recorder suite on synthetic audio. Not proven: real mic buffers (whose format is logged as `recorder: mic format …` on the first buffer) and `mic lost` (the device-disconnect and session-error observers). Both wait for the test drive. Commit `51c3ee4`.
+
+### Stage 4 as built (2026-12-03)
+Joel approved the calmer look on 2026-12-02 ("ya looks good"), after asking for less colour in the first round.
+- **Look:** red dot · clock | mic icon · 15 level bars · device name | Stop. The bars are the last ~1.2 s of `level` lines, newest on the right, scaled -62..-30 dBFS (`PillMic.floorDBFS`/`ceilingDBFS`), so his room (-66) reads as a row of dots. It is not VoiceInk's animated sine wave: it can't move unless sound arrives. In a warning, the word takes the bars' place: "No sound" in amber for `mic silent`, "No mic" (with "recording without sound") or "Mic lost" in red. Only the word is coloured. The ring and icon stay neutral, and the raw reason goes only to the tooltip and the log. Every part has a fixed width, so the capsule keeps one width (about 408 pt) for the whole take.
+- **Code:**
+  - `PillMic.swift`: `MicEvent(lifecycle:)` parses the lines, and `PillMic` is the `@Observable` per-take model (no SwiftUI, so the session probe compiles it).
+  - `MicSegment.swift`: the view.
+  - `Recorder.onMic`: its `handleLifecycle` default branch feeds it. It is reset in `cancel()` and `finishBeforeExit`.
+  - `SessionController.beginCountdown`: `pill.mic = request.quick ? PillMic() : nil`, and `recorder.onMic` is pointed at that take's model, weakly.
+  - `PillController.mic` is passed into `rootView`. Levels redraw only `MicSegment` through observation, never through `update`/`layout`.
+  - The segment shows only in `.recording`. During `.starting` the mic lines already land in the model.
+- **Design surface:** `app/tools/pill-render/run.sh <out-dir>` (CLAUDE.md, Debug). Renders: `~/Scratch/windowclip/2026-12-02-pill-meter/`.
+- **Probe:**
+  - `b/mic-case.swift` drives a stand-in recorder that prints `STANDIN_MIC` lines. It checks that a quick take shows the device, level and silence; that an ordinary take after it shows no meter though its recorder prints mic lines; and that the next quick take gets a fresh model (`mic none`, no name or levels carried over).
+  - Old trees use `b/mic-case-none.swift`.
+  - `mic-pill-stub.swift` and `a/mic-recorder-stub.swift` add the new properties to the stubs, with static storage (an extension can't hold a stored property). They are included only when the tree has `PillMic.swift`.
+- **Left for the test drive:** real mic buffers driving the bars; `mic lost` from a real unplug; whether the bars feel right at ~12 lines a second with the 80 ms animation; the pill's absence from the file; and the device name his real inputs report.
 
 ### Stage 4 handover: the pill meter (quick takes only)
 What to show: the level, as a row of dots or bars like VoiceInk's (`~/Code/voiceink-src/VoiceInk/Features/Recording/Components/AudioVisualizerView.swift`: 15 bars, an EMA of 0.6/0.4, -60..0 dB). Scale ours to about -65..-25 dBFS, because Joel's speech peaks near -36. Show the device name exactly as `mic open` gives it. Flag `mic silent` in amber; flag `mic none` and `mic lost` in red. Never flag a quiet room.
