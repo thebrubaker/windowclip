@@ -40,6 +40,8 @@ struct PillView: View {
     /// Debug: force the filename's hover treatment on, so the affordance can be
     /// screenshotted without a real pointer parked on the pill.
     var forceHover: Bool = false
+    /// Quick takes only: the recorder's mic, shown beside the clock while recording.
+    var mic: PillMic? = nil
     var onStop: () -> Void = {}
     /// Reveal the finished file in Finder, selected and ready to drag.
     var onReveal: (URL) -> Void = { _ in }
@@ -86,6 +88,13 @@ struct PillView: View {
                     .fill(Theme.divider)
                     .frame(width: 1, height: 14)
                     .pillRowItem()
+                if let mic {
+                    MicSegment(mic: mic, freeze: freezeAnimation)
+                    Rectangle()
+                        .fill(Theme.divider)
+                        .frame(width: 1, height: 14)
+                        .pillRowItem()
+                }
                 StopButton(action: onStop)
                 if showsEscapeHint {
                     HintRow(leading: "or", key: "esc", trailing: nil)

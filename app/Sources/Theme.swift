@@ -119,6 +119,7 @@ enum Theme {
     static let pillFill = Color(red: 12 / 255, green: 12 / 255, blue: 14 / 255).opacity(0.94)
     static let pillRing = Color.white.opacity(0.10)
     static let recordRed = Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255) // tailwind red-500
+    static let warnAmber = Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255) // tailwind amber-400
 
     /// Agent-initiated sessions. A distinct hue from both the record dot and the
     /// picker's selection blue, so "an agent started this" is legible at a glance

@@ -98,6 +98,8 @@ That reads `~/Library/Logs/Windowclip/windowclip.log`; `--dev` reads the dev cop
 /usr/bin/log show --style compact --last 30m --predicate 'process == "Windowclip" OR process == "recorder"' | tail -40
 ```
 
+**What does the pill look like?** `app/tools/pill-render/run.sh <out-dir>` compiles the real `PillView`, `PillMic`, `MicSegment`, `Theme` and `KbdChip` with `ImageRenderer` and writes each pill state as a 2x PNG, plus `sheet.png` (every state over a dark and a light backdrop). It runs offscreen: no window, no app instance, no screen capture, no prompt, so it is safe on Joel's machine. Add a state by adding a `Shot` in its `main.swift`. It carries its own copy of `SessionSource`, because the real one lives in `SessionController.swift`. Write the output to `~/Scratch/windowclip/<date>-<job>/`.
+
 **What will the next recording do?** `bun run src/cli.ts [--dev] doctor` prints JSON: phase, the request in flight and the next take's output and background with their `from:`, recents, the bundled recorder (arch, minos, team, sha256) and TCC rows. A build whose Info.plist has `AppDoctor` answers through its own `--doctor`, which reads `state.json` (published by the app at every phase change) and exits before the app starts. An older build is never executed: the CLI reads the files and labels the result `predicted`. `--files` forces that. Both write nothing and never touch the socket; on Joel's machine they are read-only by rule (PLAN.md ruling 2).
 
 What the installed app is, read-only:
