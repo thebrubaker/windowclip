@@ -27,8 +27,10 @@ struct Background: Equatable {
 @MainActor final class HotkeyManager {
     static let shared = HotkeyManager()
     enum Binding { case toggle, escape, quick }
-    @discardableResult func register(_ b: Binding, action: @escaping () -> Void) -> Bool { true }
-    func unregister(_ b: Binding) {}
+    /// What is held right now, so a probe can see Esc claimed and released.
+    var held: Set<Binding> = []
+    @discardableResult func register(_ b: Binding, action: @escaping () -> Void) -> Bool { held.insert(b); return true }
+    func unregister(_ b: Binding) { held.remove(b) }
 }
 
 enum PillState {
@@ -55,6 +57,7 @@ enum PillState {
     var onHoverChanged: (Bool) -> Void = { _ in }
     var source: SessionSource = .human
     var showsEscapeHint = true
+    var escapeArmed = false
     var shownSources: [String] = []
     var shownEscapeHints: [Bool] = []
     /// Every state shown or updated to, by name.

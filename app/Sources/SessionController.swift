@@ -170,6 +170,15 @@ final class SessionController {
     let afterStop = AfterStopRunner()
     /// The take whose after-stop step is still running; its pill must not fade.
     private var finishingTake: Int?
+    /// The quick take whose Esc this session holds, while it records and while
+    /// its after-stop step runs. Two presses within `doubleEscapeWindow` cancel it.
+    private var quickEscapeTake: Int?
+    private var escapePressedAt: Date?
+    private var escapeDisarm: DispatchWorkItem?
+    private let doubleEscapeWindow: TimeInterval = 1.5
+    /// A quick take cancelled by a double Esc: it is saved as usual, then moved
+    /// to the Trash, with no after-stop output, clipboard or recents entry.
+    private var cancelledTake: Int?
 
     init(pill: PillController) {
         self.pill = pill
@@ -257,6 +266,7 @@ final class SessionController {
 
     /// Esc, while a pill is up.
     func escape(via reason: String = "esc") {
+        if let take = quickEscapeTake { return quickEscape(take: take, via: reason) }
         switch phase {
         case .countdown: cancelCountdown(reason: reason)
         case .recording: stop(reason: reason)
@@ -394,13 +404,18 @@ final class SessionController {
         // Esc becomes ours for exactly as long as the pill is up — for agent
         // sessions just as much as human ones. The countdown IS the user's veto
         // window, so it has to run identically no matter who asked.
-        let claimsEscape = !target.isDisplay || fullScreenClaimsEscape
+        // A quick take holds Esc too (Joel, 2026-12-03), though it records a
+        // display: a double press throws a false start away.
+        let claimsEscape = !target.isDisplay || fullScreenClaimsEscape || request.quick
+        releaseQuickEscape()
+        cancelledTake = nil
         if claimsEscape {
             HotkeyManager.shared.register(.escape) { [weak self] in self?.escape() }
+            if request.quick { quickEscapeTake = takeNumber }
         }
 
         pill.source = source
-        pill.showsEscapeHint = claimsEscape
+        pill.showsEscapeHint = claimsEscape && !request.quick
         let mic = request.quick ? PillMic() : nil
         pill.mic = mic
         recorder.onMic = { [weak mic] event in mic?.apply(event) }
@@ -561,6 +576,10 @@ final class SessionController {
         }
 
         let take = takeNumber
+        if cancelledTake == take {
+            endSession()
+            return trashCancelled(take: take, output: output)
+        }
         // Read before clearRequest(): the request is this take's, and gone after.
         let quick = request.quick
         let afterStopCommand = request.afterStopCommand
@@ -568,9 +587,15 @@ final class SessionController {
         phase = .saved
         // Save-time is the only place history is written: every session — hotkey,
         // CLI, agent — arrives here with a file that exists on disk, and a session
-        // that never got here never made one.
-        RecentRecordings.shared.record(output)
-        HotkeyManager.shared.unregister(.escape)
+        // that never got here never made one. A quick take writes it once its
+        // after-stop step ends, because a double Esc until then throws it away.
+        if !quick { RecentRecordings.shared.record(output) }
+        if quick && afterStopCommand != nil {
+            escapePressedAt = nil
+        } else {
+            releaseQuickEscape()
+            HotkeyManager.shared.unregister(.escape)
+        }
         clearRequest()
 
         // Ask the artifact how long it is. Reporting our own elapsed time is
@@ -602,10 +627,20 @@ final class SessionController {
         }
         afterStop.run(command: command, video: output, duration: duration) { [weak self] outcome in
             guard let self else { return }
+            if self.quickEscapeTake == take { self.releaseQuickEscape() }
+            if self.finishingTake == take { self.finishingTake = nil }
+            if self.cancelledTake == take {
+                self.cancelledTake = nil
+                if self.ownsPill(take) {
+                    self.pill.hide()
+                    self.phase = .idle
+                }
+                return self.trashCancelled(take: take, output: output)
+            }
+            RecentRecordings.shared.record(output)
             self.effects.copy(outcome.text)
             self.effects.play(outcome.ok ? .ready : .failed)
             Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
-            if self.finishingTake == take { self.finishingTake = nil }
             guard self.ownsPill(take) else { return }
             self.pill.update(.finishing(url: output, duration: duration,
                                         status: outcome.ok ? "Copied" : "Copied path only", done: true))
@@ -614,6 +649,70 @@ final class SessionController {
     }
 
     private func ownsPill(_ take: Int) -> Bool { phase == .saved && takeNumber == take }
+
+    // MARK: - Quick-take cancel (double Esc)
+
+    private func quickEscape(take: Int, via reason: String) {
+        let now = Date()
+        if let first = escapePressedAt, now.timeIntervalSince(first) <= doubleEscapeWindow {
+            escapeDisarm?.cancel()
+            escapeDisarm = nil
+            escapePressedAt = nil
+            pill.escapeArmed = false
+            return cancelQuick(take: take, via: reason)
+        }
+        escapePressedAt = now
+        pill.escapeArmed = true
+        Log.write("session", "take \(take): \(reason) once; again within \(doubleEscapeWindow) s cancels")
+        escapeDisarm?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.escapePressedAt == now else { return }
+            self.escapePressedAt = nil
+            self.pill.escapeArmed = false
+        }
+        escapeDisarm = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + doubleEscapeWindow, execute: work)
+    }
+
+    private func cancelQuick(take: Int, via reason: String) {
+        switch phase {
+        case .countdown where takeNumber == take:
+            cancelCountdown(reason: "\(reason) twice, before capture")
+        case .recording where takeNumber == take:
+            cancelledTake = take
+            Log.write("session", "take \(take): cancel requested (\(reason) twice); saving, then moving it to the Trash")
+            stop(reason: "\(reason) twice")
+        case .saved where finishingTake == take:
+            cancelledTake = take
+            Log.write("session", "take \(take): cancel requested (\(reason) twice) during the after-stop step")
+            afterStop.cancel()
+        default:
+            releaseQuickEscape()
+        }
+    }
+
+    /// The take is saved by the recorder's own contract (partial, then rename),
+    /// so cancelling moves the finished file to the Trash rather than deleting it.
+    private func trashCancelled(take: Int, output: URL) {
+        do {
+            let trashed = try effects.trash(output)
+            Log.write("take", "take \(take): cancelled; moved \(output.path) to the Trash"
+                + (trashed.map { " (\($0.path))" } ?? ""))
+        } catch {
+            Log.write("take", "take \(take): cancelled; could not move \(output.path) to the Trash, left in place: "
+                + error.localizedDescription)
+        }
+    }
+
+    private func releaseQuickEscape() {
+        escapeDisarm?.cancel()
+        escapeDisarm = nil
+        escapePressedAt = nil
+        if pill.escapeArmed { pill.escapeArmed = false }
+        guard quickEscapeTake != nil else { return }
+        quickEscapeTake = nil
+        HotkeyManager.shared.unregister(.escape)
+    }
 
     private func scheduleSavedDismiss() {
         savedDismissWork?.cancel()
@@ -658,6 +757,7 @@ final class SessionController {
         armTimeoutWork?.cancel()
         armTimeoutWork = nil
         recorder.cancel()
+        releaseQuickEscape()
         HotkeyManager.shared.unregister(.escape)
         pill.hide()
         clearRequest()

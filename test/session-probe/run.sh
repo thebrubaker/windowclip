@@ -42,7 +42,7 @@ else
   QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
 fi
 if [[ -f "$SRC/PillMic.swift" ]]; then
-  MIC=("$SRC/PillMic.swift" "$HERE/mic-pill-stub.swift"); MIC_A=("$HERE/a/mic-recorder-stub.swift"); MIC_B=("$HERE/b/mic-case.swift")
+  MIC=("$SRC/PillMic.swift" "$HERE/mic-pill-stub.swift"); MIC_A=("$HERE/a/mic-recorder-stub.swift"); MIC_B=("$HERE/b/mic-case.swift" "$HERE/b/esc-case.swift")
 else
   MIC=(); MIC_A=(); MIC_B=("$HERE/b/mic-case-none.swift")
 fi

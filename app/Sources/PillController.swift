@@ -45,6 +45,14 @@ final class PillController {
     /// Quick takes only. Its levels redraw the meter alone; the panel's size
     /// and position never change for them.
     var mic: PillMic?
+    /// After a quick take's first Esc: the pill asks for the second.
+    var escapeArmed = false {
+        didSet {
+            guard escapeArmed != oldValue, let panel else { return }
+            hosting?.rootView = rootView()
+            layout(panel)
+        }
+    }
 
     /// Invalidates in-flight fades. Without it, a fade that gets cancelled
     /// mid-flight still runs its completion handler and hides the pill.
@@ -145,6 +153,7 @@ final class PillController {
             freezeAnimation: freezeAnimation,
             forceHover: forceHover,
             mic: mic,
+            escapeArmed: escapeArmed,
             onStop: { [weak self] in self?.onStop() },
             onReveal: { [weak self] url in self?.onReveal(url) },
             onHoverChanged: { [weak self] hovering in self?.onHoverChanged(hovering) }

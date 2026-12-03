@@ -54,6 +54,9 @@ struct Shot {
         Shot(slug: "6-mic-lost", title: "Mic lost mid-take (red)",
              view: PillView(state: .recording(elapsed: 47), showsEscapeHint: false, freezeAnimation: true,
                             mic: mic(.lost(reason: "USB MIC/INPUT Adapter disconnected")))),
+        Shot(slug: "7-esc-once", title: "After one Esc: a second within 1.5 s cancels",
+             view: PillView(state: .recording(elapsed: 12), showsEscapeHint: false, freezeAnimation: true,
+                            mic: mic(.live, levels: speaking), escapeArmed: true)),
     ]
 }
 

@@ -91,6 +91,9 @@ struct SessionEffects {
     enum Sound { case started, ready, failed }
     var copy: (String) -> Void = { _ in }
     var play: (Sound) -> Void = { _ in }
+    /// Moves a cancelled take to the Trash. Inert by default: a file is never
+    /// moved unless the app installed `.live`.
+    var trash: (URL) throws -> URL? = { _ in nil }
 
     @MainActor static let live = SessionEffects(
         copy: { text in
@@ -103,6 +106,11 @@ struct SessionEffects {
             case .ready: NSSound(named: "Pop")?.play()
             case .failed: NSSound.beep()
             }
+        },
+        trash: { url in
+            var trashed: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &trashed)
+            return trashed as URL?
         }
     )
 }
@@ -200,6 +208,13 @@ final class AfterStopRunner {
                 completion(outcome)
             }
         }
+    }
+
+    /// Ends the running command, if any. Its completion still runs, once.
+    func cancel() {
+        guard let running, running.isRunning else { return }
+        Log.write("quick", "after-stop: pid \(running.processIdentifier) cancelled, sending SIGTERM")
+        running.terminate()
     }
 
     static func trimmingTrailingNewlines(_ text: String) -> String {

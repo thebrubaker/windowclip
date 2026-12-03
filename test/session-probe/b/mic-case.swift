@@ -31,4 +31,5 @@ import Foundation
             && second?.deviceName == nil && second?.levels.allSatisfy({ $0 == 0 }) == true,
           "status=\(String(describing: second?.status)) name=\(second?.deviceName ?? "nil") fresh=\(second !== first)")
     s.quickToggle(); pump(2.0); pump(4.7)
+    escCasesB(s, pill: pill, scratch: scratch)
 }

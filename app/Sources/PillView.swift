@@ -42,6 +42,7 @@ struct PillView: View {
     var forceHover: Bool = false
     /// Quick takes only: the recorder's mic, shown beside the clock while recording.
     var mic: PillMic? = nil
+    var escapeArmed = false
     var onStop: () -> Void = {}
     /// Reveal the finished file in Finder, selected and ready to drag.
     var onReveal: (URL) -> Void = { _ in }
@@ -96,7 +97,9 @@ struct PillView: View {
                         .pillRowItem()
                 }
                 StopButton(action: onStop)
-                if showsEscapeHint {
+                if escapeArmed {
+                    HintRow(leading: nil, key: "esc", trailing: "again to cancel")
+                } else if showsEscapeHint {
                     HintRow(leading: "or", key: "esc", trailing: nil)
                 }
 
@@ -136,6 +139,9 @@ struct PillView: View {
                     .font(Theme.labelFont)
                     .foregroundColor(Theme.textSecondary)
                     .opticallyCentered(Theme.labelNSFont)
+                if escapeArmed {
+                    HintRow(leading: nil, key: "esc", trailing: "again to cancel")
+                }
             }
         }
         .padding(.horizontal, Theme.pillHPadding)

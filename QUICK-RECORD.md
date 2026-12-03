@@ -6,7 +6,34 @@ A fresh engineer starts here plus the code. Read `CLAUDE.md` first.
 ## Follow-on: Esc cancel and the mic HUD (branch `feat/quick-cancel-hud`, worktree `~/Code/stage-studio-quick-hud`, off `ed90899`)
 Joel, 2026-12-02: Esc should cancel an unwanted quick take, with nothing copied to the clipboard. He also wants to see while a take runs that his voice is being captured, with the recording itself kept clean.
 - Rulings (lead, 2026-12-02): the meter goes on quick takes only (⌥⌘R later, if he wants it). Cancel moves the take to the Trash, not destroy. The pill shows the device the recorder actually opened, with no expectation of which mic it should be. No live transcript; that's an open question for Joel. The pill-absence check happens at the test drive (no looking at his old takes). Esc (stage 2) waits for Joel's yes: quick takes are display takes, and on 2026-11-12 (`f4ef08f`) he ruled that display takes leave Esc alone.
-- Stages: 2 Esc cancel (on hold), 3 recorder level and mic lines (done), 4 the pill meter UI (done, see "Stage 4 as built"), 5 install and test drive with Joel.
+- Stages: 2 Esc cancel (done, see "Stage 2 as built"), 3 recorder level and mic lines (done), 4 the pill meter UI (done, see "Stage 4 as built"), 5 install and test drive with Joel.
+
+### Stage 2 as built: double Esc cancels a quick take (2026-12-03)
+Joel approved it on 2026-12-03 ("lets do it all", typed in the lead's session). That reverses `f4ef08f` for quick takes only: ordinary display takes still leave Esc to the app being shown.
+- **What Joel sees:** a quick take holds Esc while it records, and while its after-stop step ("Transcribing…") runs. The first press shows `esc again to cancel` on the pill for 1.5 s. A second press within that window cancels the take.
+- **What a cancel does:**
+  - The recorder stops normally, so the file is saved by its own partial-then-rename contract.
+  - The app moves the file to the Trash (`SessionEffects.trash`, inert unless `.live` is installed, so a probe never touches the real Trash).
+  - No after-stop output, no clipboard write, no sound, no recents entry.
+  - During Transcribing, `AfterStopRunner.cancel()` SIGTERMs the command's pid. Its completion then trashes the file instead of copying.
+  - Before capture (`.starting`) a double press is the ordinary countdown cancel: SIGUSR2, nothing written.
+  - The log says `cancel requested (esc twice)` and then `cancelled; moved … to the Trash`, or `could not move … left in place`.
+- **Recents:** a quick take now enters recents when its after-stop step ends, not at save. A quit during Transcribing leaves that take out of recents, though its file stays on disk.
+- **Code:**
+  - `SessionController`: `quickEscapeTake`, `quickEscape`, `cancelQuick`, `trashCancelled` and `releaseQuickEscape`. Every exit path releases Esc; `beginCountdown` releases any held Esc before it claims for the new take.
+  - `PillController.escapeArmed` and `PillView` (`escapeArmed`).
+  - `AfterStopRunner.cancel`.
+  - The pill doesn't show the esc hint on quick takes until the first press, which keeps the approved look.
+- **Probe:** `b/esc-case.swift`, with stub `HotkeyManager.held`. Its checks:
+  - Esc is held, and one press only arms the cancel.
+  - A double press while recording saves, then trashes, with no clipboard, sound or recents, and Esc released.
+  - Presses 1.7 s apart don't cancel.
+  - A double press during a slow after-stop command ends it with nothing copied.
+  - An ordinary display take doesn't hold Esc.
+- **Only the test drive proves:**
+  - A real Esc press reaching the app through Carbon, and that the Esc no longer reaches the app on screen (Claude Code included).
+  - The file landing in his real Trash.
+  - That `feedbacknotes transcript`'s own children die with it. SIGTERM goes only to the pid the runner spawned. In the probe the command `exec`s, so that pid is the one doing the work.
 - Recorder contract added in stage 3 (handshake stdout only, from warm-up on): `windowclip:mic open <name>`, `mic none <reason>`, `mic lost <reason>`, `level <dBFS>` (about 12 a second), `mic silent` (below -80 dBFS for 3 s of audio) and `mic sound`. Joel's take 5 on 2026-12-02 measured a floor of about -66 dBFS between words and -44 to -36 dBFS for speech (0.5 s RMS windows), so -80 means a dead input, not a quiet room. The mini has no built-in mic; its inputs are `USB MIC/INPUT Adapter` (the default on 2026-12-02), `Shure MV7` and `MOTIV Mix Virtual`.
 - Stage 3 proof: the recorder suite on synthetic audio. Not proven: real mic buffers (whose format is logged as `recorder: mic format …` on the first buffer) and `mic lost` (the device-disconnect and session-error observers). Both wait for the test drive. Commit `51c3ee4`.
 
