@@ -45,3 +45,33 @@ Last meta-review: 2026-12-02 (log started 2026-11-13)
 - **Where:** instrument (proposed, not built: out of this brief's scope at the wrap-up)
 - **Trigger:** I hand-rolled 5 mutant trees this run (cp -R, an sd edit, diff, run.sh <tree>, grep FAIL), and one sd edit needed an -A fallback. Stage C did the same by hand, and CLAUDE.md carries it as a manual recipe (`guard true else {`). That makes n=2 across sessions.
 - **Revisit hypothesis:** if built, positive controls become one line each and the "exactly one line changed" claim is checked by the tool, not by my eye. If I hand-roll a mutant a third time, escalate to the lead instead of re-logging.
+
+## 2026-12-04 — quick HUD stages 4a, 4b and 2 (full pass)
+- **Change:**
+  - quick-cancel-hud rewritten as built: the Esc rulings and scope, the 12-04 log line where the Transcribing hold swallowed a press, recents timing, and what only the test drive proves.
+  - New feedback memory pill-taste (Joel: "way too colorful"; colour only on a warning word).
+  - token-estimates updated with a second miss, plus the Read-before-Edit habit.
+  - macos-verification-traps gained `sh -c` children holding the pipe, stubs shared with old trees, and one mutant per invariant.
+- **Where:** memory
+- **Trigger:**
+  - Joel's colour correction on the 4a sheet.
+  - I said 90k tokens; the harness counted 200k.
+  - The Edit read gate fired six times after cat/sed reads.
+  - A slow probe command needed `exec`.
+  - The 12-04 log showed `esc once` during Transcribing.
+- **Type:** principle for the token bias (seen twice); scenario for the rest
+- **Revisit hypothesis:**
+  - The next pill change is shown neutral first, without a colour correction from Joel.
+  - My checkpoint figures, after doubling, land within 30% of the harness count. The 12-02 hypothesis failed: 90k vs 200k.
+  - No Edit read-gate retries.
+
+## 2026-12-04 — look-back
+- **Recall:** tests-that-pass-on-broken-code drove three mutant controls; each failed exactly where it should. stage-handover-by-plan-file kept QUICK-RECORD.md current every stage. quick-cancel-hud's f4ef08f note framed stage 2.
+- **Friction:** the token-estimates memory was recalled but didn't change the estimate I gave at the 4a stop. A memory alone doesn't fix a calibration habit, so the rule is now "double, then say so".
+
+## 2026-12-04 — missing instrument: the mutant runner, third hand-roll (escalated)
+- **Change:** none built. Escalated to the lead per the 12-02 entry's own rule.
+- **Where:** instrument (proposed, 12-02 spec unchanged: `test/mutant.sh <run.sh> <file> <find> <replace>`, about 25 lines)
+- **Trigger:** two more hand-rolled mutants this run (every take gets a meter; cancel never marks the take). Each was cp -R, a python replace with an assert, then the probe on the copy. That makes n=3 across sessions.
+- **Type:** principle
+- **Revisit hypothesis:** once built, a positive control is one line, and the tool checks "exactly one line changed".
