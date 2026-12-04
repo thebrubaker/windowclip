@@ -52,6 +52,8 @@ final class ScreenCaptureSource: FrameSource {
 /// exercises alpha; frame n carries n as a barcode of 16 white/black blocks.
 final class SyntheticSource: FrameSource {
     static let blockSize = 32
+    /// The synthetic pointer's white square, drawn where `syntheticPointerPath` is.
+    static let markerSize = 24
     let width: Int
     let height: Int
     let recorder: Recorder
@@ -119,6 +121,17 @@ final class SyntheticSource: FrameSource {
                 memcpy(dst + y * rowBytes, src.baseAddress! + y * width * 4, width * 4)
             }
         }
+        let host = CMClockGetTime(CMClockGetHostTimeClock())
+        if syntheticPointerBounds != nil {
+            let p = syntheticPointerPath(host.seconds - syntheticEpoch, width: width, height: height)
+            let half = Self.markerSize / 2
+            for y in max(0, Int(p.y) - half)..<min(height, Int(p.y) + half) {
+                let row = dst + y * rowBytes
+                for x in max(0, Int(p.x) - half)..<min(width, Int(p.x) + half) {
+                    row[x * 4] = 255; row[x * 4 + 1] = 255; row[x * 4 + 2] = 255; row[x * 4 + 3] = 255
+                }
+            }
+        }
         let n = frameIndex
         let b = Self.blockSize
         let top = b
@@ -140,7 +153,7 @@ final class SyntheticSource: FrameSource {
         CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescriptionOut: &format)
         guard let format else { return }
         var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30),
-                                        presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+                                        presentationTimeStamp: host,
                                         decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer,

@@ -80,6 +80,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
     var onTakeComplete: () -> Void = {}
     /// Set before audio starts; read only on the audio queue.
     var meter: MicMeter?
+    /// The take's events sidecar, when RECORDER_EVENTS asked for one.
+    var events: EventLog?
     /// Touched only from the single serial sample-handler queue.
     private var armedReported = false
     private var takeCompleteFired = false
@@ -178,11 +180,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
         let didStartSession = ensureSession(at: pts)
         let writing = sessionStarted
         writerLock.unlock()
-        if didStartSession { onSessionStarted() }
+        if didStartSession {
+            events?.sessionStarted(at: CMTimeGetSeconds(pts))
+            onSessionStarted()
+        }
         guard writing else { return }
 
         if videoInput.isReadyForMoreMediaData {
-            if !videoInput.append(composed) {
+            if videoInput.append(composed) {
+                events?.frameWritten(at: CMTimeGetSeconds(pts))
+            } else {
                 writeDiagnostic(Data("video append failed: \(writer.error?.localizedDescription ?? "?")\n".utf8))
             }
         }

@@ -37,6 +37,13 @@
 //                              is at most n pixels, asked of ScreenCaptureKit
 //                              as well as the encoder (the app sets it for ⌘⇧;
 //                              quick takes). Unset: the display's own size.
+//   RECORDER_EVENTS=1        — display targets only: write <stem>.events.jsonl
+//                              beside the take once it is saved (cursor polled
+//                              at 60 Hz; clicks and scrolls read from stdin as
+//                              `down|up|scroll <host s> <x pt> <y pt> …` lines)
+//   RECORDER_POINTER_SOURCE=synthetic:<W>x<H> — test seam: a W×H-point display
+//                              whose pointer circles on a script, drawn as a
+//                              white square in synthetic frames
 //   RECORDER_SOLID_RED=1     — probe mode: solid red bg, no shadow/padding,
 //                              used to verify alpha-through-compose end-to-end
 //   RECORDER_DISK_FLOOR_BYTES=<n> — stop and save once the output volume has
@@ -150,6 +157,9 @@ let displayMaxSide: Int? = {
 /// Controller mode: hold the take until SIGUSR1, and report lifecycle on stdout.
 /// Off by default so the direct/headless contract (and its stdout) is unchanged.
 let handshake = ProcessInfo.processInfo.environment["RECORDER_HANDSHAKE"] == "1"
+/// When this process started, for the synthetic pointer's path. Here rather than
+/// in Events.swift because main.swift's globals are set at launch, not on first use.
+let syntheticEpoch = hostSeconds()
 // Optional file path to use as the canvas background image. JPEG/PNG/HEIC all
 // supported. Center-cropped + scaled to output dims. If unset (or file missing),
 // falls back to the procedural mesh gradient.
@@ -212,6 +222,7 @@ func run() async throws {
     let outH = setup.outH
 
     let recorder = try Recorder(outputURL: partialURL, outputW: outW, outputH: outH, bitrate: setup.bitrate, withAudio: captureAudio, composer: setup.composer)
+    recorder.events = makeEventLog(outW: outW, outH: outH)
 
     let videoQueue = DispatchQueue(label: "windowclip.recorder.video", qos: .userInteractive)
     let source = try setup.makeSource(recorder, videoQueue)
@@ -370,6 +381,7 @@ func run() async throws {
     writeDiagnostic(Data("recorder: starting capture \(pxW)x\(pxH) → compose \(outW)x\(outH)\(probeSolidRed ? " [SOLID-RED PROBE]" : "")\(captureAudio ? " + \(audioSource == .microphone ? "mic" : audioSource.deviceName)" : " (no audio)") duration=\(durationS == 0 ? "open-ended" : "\(durationS)s")\n".utf8))
     audioSession?.startRunning()
     syntheticAudio?.startRunning()
+    recorder.events?.start()
     try await source.start()
 
     writeDiagnostic(Data("recorder: ready\n".utf8))
@@ -399,6 +411,25 @@ func run() async throws {
         discardTake(recorder: recorder, partial: partialURL, output: outputPath)
     }
     try await finishTake(recorder: recorder, partial: partialURL, output: outputPath)
+    recorder.events?.finish(outputPath: outputPath, pid: getpid())
+}
+
+func makeEventLog(outW: Int, outH: Int) -> EventLog? {
+    guard eventsRequested else { return nil }
+    guard case let .display(displayID) = captureTarget else {
+        writeDiagnostic(Data("recorder: events: window takes write no sidecar\n".utf8))
+        return nil
+    }
+    if let size = syntheticPointerBounds {
+        let geometry = PointerGeometry(bounds: CGRect(origin: .zero, size: size), videoW: outW, videoH: outH, scale: 2)
+        return EventLog(geometry: geometry, displayID: displayID) {
+            geometry.points(fromVideo: syntheticPointerPath(hostSeconds() - syntheticEpoch, width: outW, height: outH))
+        }
+    }
+    let bounds = CGDisplayBounds(displayID)
+    let scale = CGDisplayCopyDisplayMode(displayID).map { Double($0.pixelWidth) / Double($0.width) } ?? 1
+    let geometry = PointerGeometry(bounds: bounds, videoW: outW, videoH: outH, scale: scale)
+    return EventLog(geometry: geometry, displayID: displayID) { CGEvent(source: nil)?.location }
 }
 
 // MARK: - Entry

@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "windowclip-events/1",
+  "title": "Windowclip events sidecar, one JSONL line",
+  "description": "Windowclip writes this beside a quick take (quick-record.json \"events\", on by default) as <video stem>.events.jsonl. It writes header, move, down, up, scroll and end; the other kinds are reserved, and header.capabilities says what a file holds. Each line of <video stem>.events.jsonl is one object matching this schema. The first line is the header, the last is end (a file without end was cut short). Times are seconds on the video's own timeline: t=0 is the presentation time of the video's first frame. Positions are video pixels, origin top-left, x right, y down. Records other than move are emitted when something happens; a move holds until the next move.",
+  "type": "object",
+  "required": ["kind"],
+  "oneOf": [
+    { "$ref": "#/$defs/header" },
+    { "$ref": "#/$defs/move" },
+    { "$ref": "#/$defs/down" },
+    { "$ref": "#/$defs/up" },
+    { "$ref": "#/$defs/scroll" },
+    { "$ref": "#/$defs/keys" },
+    { "$ref": "#/$defs/chord" },
+    { "$ref": "#/$defs/window" },
+    { "$ref": "#/$defs/frame" },
+    { "$ref": "#/$defs/display" },
+    { "$ref": "#/$defs/marker" },
+    { "$ref": "#/$defs/end" }
+  ],
+  "$defs": {
+    "t": { "type": "number", "minimum": 0, "description": "Seconds from the video's first frame." },
+    "vx": { "type": "number", "description": "Video pixels from the left edge. Can fall outside 0..width when the cursor is off the captured area." },
+    "vy": { "type": "number", "description": "Video pixels from the top edge. Can fall outside 0..height." },
+    "button": { "enum": ["left", "right", "other"] },
+    "rectPoints": {
+      "type": "object",
+      "description": "A rectangle in macOS global screen points (origin top-left of the main display, y down), as CGEvent and CGWindowList report it.",
+      "required": ["x", "y", "w", "h"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } },
+      "additionalProperties": false
+    },
+    "rectVideo": {
+      "type": "object",
+      "description": "A rectangle in video pixels, origin top-left.",
+      "required": ["x", "y", "w", "h"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } },
+      "additionalProperties": false
+    },
+
+    "header": {
+      "type": "object",
+      "required": ["kind", "schema", "version", "coords", "video", "clock", "startedAt", "timeZone", "utcOffsetSeconds", "target", "display", "contentRect", "capabilities"],
+      "properties": {
+        "kind": { "const": "header" },
+        "schema": { "const": "windowclip-events" },
+        "version": { "const": 1, "description": "Bumped on any change a reader must know about. Unknown fields may be added within a version; ignore them." },
+        "coords": { "const": "video", "description": "x and y everywhere are video pixels." },
+        "video": {
+          "type": "object",
+          "required": ["file", "width", "height"],
+          "properties": {
+            "file": { "type": "string", "description": "File name of the recording this sidecar belongs to, without directory." },
+            "width": { "type": "integer" },
+            "height": { "type": "integer" },
+            "variableFrameRate": { "type": "boolean", "description": "True: frames arrive only when the screen changes. Map events to frames by time, never by frame index × fps." }
+          }
+        },
+        "clock": {
+          "type": "object",
+          "required": ["source", "t0HostSeconds"],
+          "properties": {
+            "source": { "const": "host", "description": "mach host clock (CLOCK_UPTIME_RAW), the clock ScreenCaptureKit stamps frames on and NSEvent.timestamp uses." },
+            "t0HostSeconds": { "type": "number", "description": "Host-clock time of the first video frame's presentation timestamp. Every t is hostTime - t0HostSeconds." }
+          }
+        },
+        "startedAt": { "type": "string", "format": "date-time", "description": "Wall-clock time of t=0, ISO 8601 with the local UTC offset, e.g. 2026-11-28T19:31:09.960-08:00." },
+        "timeZone": { "type": "string", "description": "IANA zone id, e.g. America/Los_Angeles." },
+        "utcOffsetSeconds": { "type": "integer" },
+        "target": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "enum": ["window", "display"] },
+            "windowId": { "type": "integer" },
+            "displayId": { "type": "integer" },
+            "app": { "type": "string" },
+            "bundleId": { "type": "string" },
+            "title": { "type": "string" },
+            "bounds": { "$ref": "#/$defs/rectPoints", "description": "The window's (or display's) frame when the take began." }
+          }
+        },
+        "display": {
+          "type": "object",
+          "required": ["id", "bounds", "scale"],
+          "description": "The display the target was on when the take began.",
+          "properties": {
+            "id": { "type": "integer" },
+            "bounds": { "$ref": "#/$defs/rectPoints" },
+            "scale": { "type": "number", "description": "Backing scale factor: pixels per point (2 on a Retina or HiDPI display)." }
+          }
+        },
+        "contentRect": { "$ref": "#/$defs/rectVideo", "description": "Where the captured window (or display) sits inside the video frame. A window take is scaled into the frame with padding, background and shadow around it; a display take fills the frame." },
+        "pointsToVideo": { "type": "number", "description": "Video pixels per screen point inside contentRect." },
+        "capabilities": {
+          "type": "object",
+          "description": "What this file can and cannot tell you. A reader should check these rather than infer absence from a missing record.",
+          "properties": {
+            "cursorHz": { "type": "number", "description": "How often the cursor is polled. moves are written only when it changes." },
+            "buttons": { "enum": ["polled", "events"], "description": "events: down/up carry the input event's own time. polled: down/up times are within one poll (1/cursorHz) after the real event." },
+            "scroll": { "enum": ["none", "count", "delta"], "description": "count: that scrolling happened and how many scroll events, not direction or distance." },
+            "keys": { "enum": ["none", "count"], "description": "count: how many keys were pressed per bucket. Never which keys, never text." },
+            "chords": { "enum": ["none", "modifiers"], "description": "modifiers: a key pressed while command, control or option was held, naming the modifiers but not the key." },
+            "windowUnderCursor": { "type": "boolean" },
+            "markers": { "type": "boolean" },
+            "uiElement": { "type": "boolean", "description": "Reserved: the accessibility element under the cursor. False in v1." }
+          }
+        },
+        "recorder": {
+          "type": "object",
+          "properties": { "sha": { "type": "string" }, "version": { "type": "string" } }
+        }
+      }
+    },
+
+    "move": {
+      "type": "object",
+      "description": "Cursor position. Written at most cursorHz times a second, only when position or held buttons change.",
+      "required": ["kind", "t", "x", "y", "in"],
+      "properties": {
+        "kind": { "const": "move" },
+        "t": { "$ref": "#/$defs/t" },
+        "x": { "$ref": "#/$defs/vx" },
+        "y": { "$ref": "#/$defs/vy" },
+        "sx": { "type": "number", "description": "Screen points, global, x." },
+        "sy": { "type": "number", "description": "Screen points, global, y (down)." },
+        "b": { "type": "integer", "minimum": 0, "description": "Buttons held: bit 1 left, bit 2 right, bit 4 other. Nonzero while moving is a drag." },
+        "in": { "type": "boolean", "description": "Cursor is over the captured window (or display). When false, x and y are where it would be, outside the content." }
+      }
+    },
+
+    "down": {
+      "type": "object",
+      "required": ["kind", "t", "x", "y", "button"],
+      "properties": {
+        "kind": { "const": "down" },
+        "t": { "$ref": "#/$defs/t" },
+        "x": { "$ref": "#/$defs/vx" },
+        "y": { "$ref": "#/$defs/vy" },
+        "button": { "$ref": "#/$defs/button" },
+        "n": { "type": "integer", "minimum": 1, "description": "Click count: 2 for the second press of a double-click, by the system's double-click interval and a few points of travel." },
+        "in": { "type": "boolean" }
+      }
+    },
+
+    "up": {
+      "type": "object",
+      "required": ["kind", "t", "x", "y", "button"],
+      "properties": {
+        "kind": { "const": "up" },
+        "t": { "$ref": "#/$defs/t" },
+        "x": { "$ref": "#/$defs/vx" },
+        "y": { "$ref": "#/$defs/vy" },
+        "button": { "$ref": "#/$defs/button" },
+        "dragged": { "type": "boolean", "description": "The button came up more than 4 points from where it went down. A press that wanders and comes back reads as no drag." },
+        "fromX": { "$ref": "#/$defs/vx", "description": "Where the matching down was, when dragged." },
+        "fromY": { "$ref": "#/$defs/vy" },
+        "in": { "type": "boolean" }
+      }
+    },
+
+    "scroll": {
+      "type": "object",
+      "description": "Scrolling happened during [t, t+dur]. One record per burst: a gap of more than 0.25 s between scroll events ends a burst. x and y are where the burst began.",
+      "required": ["kind", "t", "dur", "n", "x", "y"],
+      "properties": {
+        "kind": { "const": "scroll" },
+        "t": { "$ref": "#/$defs/t" },
+        "dur": { "type": "number", "minimum": 0 },
+        "n": { "type": "integer", "minimum": 1, "description": "Scroll events in the burst. A trackpad sends many per gesture; read it as intensity, not distance." },
+        "x": { "$ref": "#/$defs/vx" },
+        "y": { "$ref": "#/$defs/vy" },
+        "dx": { "type": "number", "description": "Only when capabilities.scroll is delta." },
+        "dy": { "type": "number" },
+        "in": { "type": "boolean" }
+      }
+    },
+
+    "keys": {
+      "type": "object",
+      "description": "Typing activity: n key presses during [t, t+dur). No key identities, no text.",
+      "required": ["kind", "t", "dur", "n"],
+      "properties": {
+        "kind": { "const": "keys" },
+        "t": { "$ref": "#/$defs/t" },
+        "dur": { "type": "number", "minimum": 0 },
+        "n": { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "chord": {
+      "type": "object",
+      "description": "A key was pressed while command, control or option was held (a shortcut). Names the modifiers only.",
+      "required": ["kind", "t", "mods"],
+      "properties": {
+        "kind": { "const": "chord" },
+        "t": { "$ref": "#/$defs/t" },
+        "mods": { "type": "array", "items": { "enum": ["cmd", "ctrl", "opt", "shift", "fn"] }, "uniqueItems": true },
+        "n": { "type": "integer", "minimum": 1, "description": "Presses with these modifiers held, within one poll." }
+      }
+    },
+
+    "window": {
+      "type": "object",
+      "description": "The window under the cursor changed. Checked when the cursor settles and a few times a second while it moves.",
+      "required": ["kind", "t", "captured"],
+      "properties": {
+        "kind": { "const": "window" },
+        "t": { "$ref": "#/$defs/t" },
+        "app": { "type": "string" },
+        "bundleId": { "type": "string" },
+        "pid": { "type": "integer" },
+        "windowId": { "type": "integer" },
+        "title": { "type": "string" },
+        "layer": { "type": "integer", "description": "0 is an ordinary app window; menus, the Dock and the menu bar sit higher." },
+        "captured": { "type": "boolean", "description": "This is the window being recorded." },
+        "none": { "type": "boolean", "description": "No window under the cursor (desktop)." }
+      }
+    },
+
+    "frame": {
+      "type": "object",
+      "description": "Window takes only: the captured window moved or resized. The video keeps the window centred, so a move changes only the mapping from screen points.",
+      "required": ["kind", "t", "bounds", "contentRect"],
+      "properties": {
+        "kind": { "const": "frame" },
+        "t": { "$ref": "#/$defs/t" },
+        "bounds": { "$ref": "#/$defs/rectPoints" },
+        "contentRect": { "$ref": "#/$defs/rectVideo" },
+        "pointsToVideo": { "type": "number" },
+        "exact": { "type": "boolean", "description": "False after a resize until the capture's rescaling has been measured; x and y may then be off by the letterbox." }
+      }
+    },
+
+    "display": {
+      "type": "object",
+      "description": "The cursor moved onto another display.",
+      "required": ["kind", "t", "id"],
+      "properties": {
+        "kind": { "const": "display" },
+        "t": { "$ref": "#/$defs/t" },
+        "id": { "type": "integer" },
+        "bounds": { "$ref": "#/$defs/rectPoints" },
+        "scale": { "type": "number" }
+      }
+    },
+
+    "marker": {
+      "type": "object",
+      "description": "The user pressed the marker hotkey: look here.",
+      "required": ["kind", "t", "x", "y"],
+      "properties": {
+        "kind": { "const": "marker" },
+        "t": { "$ref": "#/$defs/t" },
+        "x": { "$ref": "#/$defs/vx" },
+        "y": { "$ref": "#/$defs/vy" },
+        "source": { "enum": ["hotkey", "socket"] },
+        "label": { "type": "string" }
+      }
+    },
+
+    "end": {
+      "type": "object",
+      "required": ["kind", "t", "reason"],
+      "properties": {
+        "kind": { "const": "end" },
+        "t": { "$ref": "#/$defs/t", "description": "Duration of the video's take, by the last frame." },
+        "reason": { "type": "string" },
+        "records": { "type": "integer", "description": "Lines in the file, this one included." }
+      }
+    }
+  }
+}

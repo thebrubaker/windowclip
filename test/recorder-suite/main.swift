@@ -43,7 +43,7 @@ final class Take {
 
     init(_ name: String, target: String = "1", duration: Double, source: String = "synthetic",
          handshake: Bool = false, existing: Data? = nil, output: String? = nil, env extra: [String: String] = [:],
-         viaParent: Bool = false) throws {
+         viaParent: Bool = false, input: Bool = false) throws {
         dir = "\(scratch)/\(name)"
         try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         self.output = output ?? "\(dir)/take.mp4"
@@ -70,6 +70,12 @@ final class Take {
         env.merge(extra) { $1 }
         process.environment = env
         let stdout = Pipe(), stderr = Pipe()
+        if input {
+            let pipe = Pipe()
+            process.standardInput = pipe
+            stdin = pipe.fileHandleForWriting
+            _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        }
         process.standardOutput = stdout
         process.standardError = stderr
         // An empty read is end of file; a handler left installed then fires
@@ -87,6 +93,14 @@ final class Take {
             self?.lock.withLock { self?.err += s }
         }
         try process.run()
+    }
+
+    private(set) var stdin: FileHandle?
+    /// One line on the recorder's stdin, as the app's EventForwarder writes it.
+    func send(_ line: String) {
+        guard let fd = stdin?.fileDescriptor else { return }
+        let data = Data((line + "\n").utf8)
+        data.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
     }
 
     var stdout: String { lock.withLock { out } }
@@ -513,6 +527,13 @@ sizeMath()
 for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, handshakeAndGate, stopBeforeFirstFrame,
              parentDies, diskFloor, writerFailure, micMeter] {
     do { try test() } catch { check("case ran", false, "\(error)") }
+}
+if ProcessInfo.processInfo.environment["SUITE_TREE_HAS_EVENTS"] == "1" {
+    for test in [eventsSidecar, eventsLifecycle] {
+        do { try test() } catch { check("case ran", false, "\(error)") }
+    }
+} else {
+    print("events sidecar: this tree has no cmd/recorder/Events.swift, skipped")
 }
 print("recorder suite: \(failures) failing, \(expectedFailures) known failing, \(unexpectedPasses) unexpectedly passing")
 exit(failures == 0 && unexpectedPasses == 0 ? 0 : 1)
