@@ -257,6 +257,14 @@ with the bitrate scaled to match (12 Mbps target). `windowclip quick --max-side
 the `maxSide` key in `quick-record.json` (`0` or `null` also mean full) and
 applies from the next `⌘⇧;`, no restart. Every other take keeps full resolution.
 
+Each quick take also gets `<video>.events.jsonl` beside it: where the cursor was
+(polled 60 times a second, in the video's own pixels), and every click and
+scroll, each at its own time on the video's timeline. It never records keys.
+The schema is [`docs/windowclip-events.schema.json`](docs/windowclip-events.schema.json).
+Clicks and scrolls come from a global mouse monitor (AppKit asks for Accessibility
+only to monitor keys), and it never sees clicks on Windowclip's own pill.
+`windowclip quick --no-events` (`"events": false`) turns it off, from the next `⌘⇧;`.
+
 **On `esc`:** it's a global hotkey, so it's grabbed from every other app while
 it's registered — which is why it's registered *only* for the seconds a pill is
 on screen and released in every exit path. Outside a session, `esc` is yours.

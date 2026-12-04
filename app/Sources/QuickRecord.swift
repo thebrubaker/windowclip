@@ -18,6 +18,9 @@ struct QuickRecordSettings: Equatable {
     /// so the default records a 4K screen at its 1920x1080 point size. Nil: the
     /// display's full pixel size, like every other screen take.
     var maxSide: Int? = QuickRecordSettings.defaultMaxSide
+    /// Write `<stem>.events.jsonl` beside each quick take: the cursor path, clicks and scrolls,
+    /// never keys. On unless the file says `"events": false`.
+    var events = true
 
     static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
@@ -36,6 +39,7 @@ struct QuickRecordSettings: Equatable {
             settings.command = command
         }
         settings.maxSide = maxSide(json["maxSide"])
+        settings.events = json["events"] as? Bool ?? true
         return settings
     }
 
@@ -61,8 +65,14 @@ struct QuickRecordSettings: Equatable {
         var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": (folder ?? desktopDirectory()).path]
         p["command"] = command ?? NSNull()
         p["maxSide"] = maxSide ?? NSNull()
+        p["events"] = events
         return p
     }
+}
+
+/// `<folder>/<stem>.events.jsonl`, beside the take it describes.
+func eventsSidecarURL(for video: URL) -> URL {
+    video.deletingPathExtension().appendingPathExtension("events.jsonl")
 }
 
 func desktopDirectory() -> URL {

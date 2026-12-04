@@ -38,6 +38,7 @@ import Foundation
 
     quickCasesB(s, scratch: scratch)
     micCasesB(s, pill: pill, scratch: scratch)
+    eventsCasesB(s, scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }

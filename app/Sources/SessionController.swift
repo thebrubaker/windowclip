@@ -56,6 +56,8 @@ struct SessionRequest {
     var afterStopCommand: String?
     /// A screen take's longer side in pixels; nil is the display's own size.
     var maxSide: Int?
+    /// Write the cursor and clicks beside the video (`<stem>.events.jsonl`). Quick takes only.
+    var events: Bool = false
 
     static let human = SessionRequest()
 }
@@ -238,7 +240,7 @@ final class SessionController {
         }
         let settings = quickSettings()
         let request = SessionRequest(source: .human, output: settings.outputURL(), quick: true,
-                                     afterStopCommand: settings.command, maxSide: settings.maxSide)
+                                     afterStopCommand: settings.command, maxSide: settings.maxSide, events: settings.events)
         beginCountdown(for: .display(display), request: request)
     }
 
@@ -460,9 +462,11 @@ final class SessionController {
                 + " \(targetDescription)"
                 + " output=\(output.path) (from: \(plan.outputFrom.rawValue))"
                 + (target.isDisplay ? " background=none (screen take)" : " background=\(background?.id ?? "<mesh gradient>") (from: \(backgroundOrigin))")
-                + (request.maxSide.map { " maxSide=\($0)" } ?? ""))
+                + (request.maxSide.map { " maxSide=\($0)" } ?? "")
+                + (request.events ? " events=\(eventsSidecarURL(for: output).lastPathComponent)" : ""))
             publishState()
-            try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide)
+            try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide,
+                                 events: request.events)
         } catch {
             note("failed to start recorder: \(error.localizedDescription)")
             NSSound.beep()
@@ -694,6 +698,14 @@ final class SessionController {
     /// The take is saved by the recorder's own contract (partial, then rename),
     /// so cancelling moves the finished file to the Trash rather than deleting it.
     private func trashCancelled(take: Int, output: URL) {
+        let sidecar = eventsSidecarURL(for: output)
+        if FileManager.default.fileExists(atPath: sidecar.path) {
+            do {
+                _ = try effects.trash(sidecar)
+            } catch {
+                Log.write("take", "take \(take): could not move \(sidecar.path) to the Trash, left in place: " + error.localizedDescription)
+            }
+        }
         do {
             let trashed = try effects.trash(output)
             Log.write("take", "take \(take): cancelled; moved \(output.path) to the Trash"
@@ -799,6 +811,7 @@ final class SessionController {
             }
             if self.request.quick { request["quick"] = true }
             if let maxSide = self.request.maxSide { request["maxSide"] = maxSide }
+            if self.request.events { request["events"] = true }
             snapshot["request"] = request
         }
         snapshot["next"] = TakePlan.resolve(request: .human, isDisplay: false).payload

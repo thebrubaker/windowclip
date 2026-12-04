@@ -41,6 +41,11 @@ if [[ -f "$SRC/QuickRecord.swift" ]]; then
 else
   QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
 fi
+if [[ -f "$SRC/EventForwarder.swift" ]]; then
+  EVENTS_B=("$SRC/EventForwarder.swift" "$HERE/b/events-case.swift")
+else
+  EVENTS_B=("$HERE/b/events-case-none.swift")
+fi
 if [[ -f "$SRC/PillMic.swift" ]]; then
   MIC=("$SRC/PillMic.swift" "$HERE/mic-pill-stub.swift"); MIC_A=("$HERE/a/mic-recorder-stub.swift"); MIC_B=("$HERE/b/mic-case.swift" "$HERE/b/esc-case.swift")
 else
@@ -50,7 +55,7 @@ fi
 swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "$HERE/a/main.swift" \
   ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" ${MIC[@]+"${MIC[@]}"} ${MIC_A[@]+"${MIC_A[@]}"} "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
 swiftc -swift-version 5 -o "$WORK/probe-b" "$HERE/stubs.swift" "${API[@]}" "$HERE/b/main.swift" \
-  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
 
 mkdir -p "$WORK/a" "$WORK/b/root/cmd/recorder"
 install -m 755 "$HERE/stand-in-recorder-$STANDIN.sh" "$WORK/b/root/cmd/recorder/recorder"

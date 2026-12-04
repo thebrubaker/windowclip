@@ -350,7 +350,8 @@ Usage:
                                     CLI talks to, as JSON
   windowclip quick [--on|--off] [--folder <dir>] [--prefix <p>]
                    [--command <cmd> | --no-command]
-                   [--max-side <px> | --max-side full] [--root <dir>]
+                   [--max-side <px> | --max-side full]
+                   [--events | --no-events] [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
@@ -358,7 +359,10 @@ Usage:
                                     default; the app reads it at launch.
                                     --max-side caps the take's longer side
                                     (default 1920; full = the display's own
-                                    pixels), read at every ⌘⇧; press
+                                    pixels), read at every ⌘⇧; press.
+                                    --no-events stops writing
+                                    <video>.events.jsonl (cursor path, clicks
+                                    and scrolls, never keys) beside each take
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,
   with its own folder, socket and log, instead of the installed app.
@@ -785,6 +789,8 @@ function runQuick(rest: string[]): never {
     else if (a === "--prefix") change.prefix = value();
     else if (a === "--command") change.command = value();
     else if (a === "--no-command") change.command = null;
+    else if (a === "--events") change.events = true;
+    else if (a === "--no-events") change.events = false;
     else if (a === "--max-side") {
       const v = value();
       const n = Number(v);
@@ -803,7 +809,7 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");

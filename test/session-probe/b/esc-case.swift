@@ -5,12 +5,12 @@ import Foundation
 @MainActor func escCasesB(_ s: SessionController, pill: PillController, scratch: String) {
     let sink = quickSetup(s, scratch: scratch, command: { nil })
     var trashed: [String] = []
-    s.effects.trash = { url in trashed.append(url.path); return nil }
+    s.effects.trash = { url in if url.pathExtension == "mp4" { trashed.append(url.path) }; return nil }
     let keys = HotkeyManager.shared
     let fm = FileManager.default
     let folder = URL(fileURLWithPath: "\(scratch)/quick", isDirectory: true)
     func takes() -> Set<String> {
-        Set(((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("feedback-") }.map { "\(folder.path)/\($0)" })
+        Set(((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("feedback-") && $0.hasSuffix(".mp4") }.map { "\(folder.path)/\($0)" })
     }
     setenv("STANDIN_ARM_DELAY", "0.6", 1)
     defer { unsetenv("STANDIN_ARM_DELAY") }

@@ -21,7 +21,7 @@ import Foundation
           "at press=\(s.describe(waiting)) 0.3s=\(s.describe(stillWaiting)) 1.2s=\(s.describe(s.phase)) sounds=\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(2.0)
-    let made = ((try? fm.contentsOfDirectory(atPath: "\(scratch)/quick")) ?? []).filter { $0.hasPrefix("feedback-") }
+    let made = ((try? fm.contentsOfDirectory(atPath: "\(scratch)/quick")) ?? []).filter { $0.hasPrefix("feedback-") && $0.hasSuffix(".mp4") }
     let file = made.first.map { "\(scratch)/quick/\($0)" } ?? "<none>"
     let body = (try? String(contentsOfFile: file, encoding: .utf8)) ?? "<missing>"
     check("quick take saved under its prefix", made.count == 1 && body.hasPrefix("take"), "\(made) = \(body.trimmingCharacters(in: .newlines))")

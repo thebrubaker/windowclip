@@ -9,6 +9,8 @@
 //   env RECORDER_EXCLUDE_PID=<this app's pid>, so the pill stays out of a
 //       screen recording
 //   env RECORDER_MAX_SIDE=<px>, a quick take's longer side
+//   env RECORDER_EVENTS=1, a quick take's <stem>.events.jsonl; its clicks and
+//       scrolls arrive on the recorder's stdin from EventForwarder
 //   duration 0 = open-ended, stop with SIGTERM
 //   exit 0 saved, 1 failed, 2 discarded (SIGUSR2), 3 stopped before its first
 //       frame; if this app dies mid-take, the recorder saves the take itself
@@ -31,6 +33,7 @@ final class Recorder {
     }
 
     private var process: Process?
+    private var forwarder: EventForwarder?
     private(set) var outputURL: URL?
     private(set) var startedAt: Date?
 
@@ -104,7 +107,7 @@ final class Recorder {
     /// session behind DIG-807). Spawning here — during the countdown — means
     /// that cost is paid inside a wait the user is already having, and `go()`
     /// can begin capture on a pipeline that is already hot.
-    func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil) throws {
+    func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil, events: Bool = false) throws {
         let binary = Self.binaryURL
         guard FileManager.default.isExecutableFile(atPath: binary.path) else {
             throw StartError.binaryMissing(binary.path)
@@ -122,6 +125,9 @@ final class Recorder {
         env["RECORDER_HANDSHAKE"] = "1"
         // Only a quick take asks for a smaller screen take; nothing inherited may.
         env["RECORDER_MAX_SIDE"] = maxSide.map(String.init)
+        env["RECORDER_EVENTS"] = events ? "1" : nil
+        let input = events ? Pipe() : nil
+        if let input { task.standardInput = input }
         if !AppIdentity.current.recordsMicrophone { env["RECORDER_NO_AUDIO"] = "1" }
         task.environment = env
 
@@ -136,12 +142,17 @@ final class Recorder {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.process = nil
+                self.stopForwarding()
                 self.onExit(status)
             }
         }
 
         try task.run()
         process = task
+        if let input {
+            try? input.fileHandleForReading.close()
+            forwarder = EventForwarder(writingTo: input.fileHandleForWriting)
+        }
         outputURL = output
         // Deliberately nil: the clock starts at `go()`, not here.
         startedAt = nil
@@ -244,11 +255,17 @@ final class Recorder {
         onExit = { _ in }
         onArmed = {}
         onMic = { _ in }
+        stopForwarding()
         guard let process, process.isRunning else { return nil }
         process.terminate()
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning && Date() < deadline { usleep(20_000) }
         return process.isRunning ? nil : process.terminationStatus
+    }
+
+    private func stopForwarding() {
+        forwarder?.stop()
+        forwarder = nil
     }
 
     static func describeExit(_ status: Int32) -> String {
@@ -268,6 +285,7 @@ final class Recorder {
         onExit = { _ in }
         onArmed = {}
         onMic = { _ in }
+        stopForwarding()
         isArmed = false
         if let process, process.isRunning {
             kill(process.processIdentifier, SIGUSR2)
