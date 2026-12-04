@@ -1,6 +1,6 @@
 # Self-improvement log — windowclip-engineer
 
-Last meta-review: 2026-12-02 (log started 2026-11-13)
+Last meta-review: 2026-12-04 (log started 2026-11-13)
 
 ## 2026-11-13 — first project memories
 - **Change:** four memories written in the lead's memory stage: testability-program, stage-handover-by-plan-file, second-instance-audit, stella-from-the-m3
@@ -75,3 +75,21 @@ Last meta-review: 2026-12-02 (log started 2026-11-13)
 - **Trigger:** two more hand-rolled mutants this run (every take gets a meter; cancel never marks the take). Each was cp -R, a python replace with an assert, then the probe on the copy. That makes n=3 across sessions.
 - **Type:** principle
 - **Revisit hypothesis:** once built, a positive control is one line, and the tool checks "exactly one line changed".
+
+## 2026-12-04 — the mutant runner, built and used (closes the escalated proposal)
+- **Change:** built `test/mutant.sh` (commit `7dd51f3` on `feat/quick-take-events`), documented in CLAUDE.md's Test section in place of the hand recipe. It also refuses a suite exit with no FAIL line, so a mutant that doesn't compile can't count as a bite.
+- **Where:** instrument (built)
+- **Trigger:** the lead granted it as the first piece of the events stage. Used for 18 mutants across the recorder, session, shortcut and doctor suites in one session.
+- **Type:** principle (n=3 hand-rolls before it existed)
+- **Revisit hypothesis:** no more hand-rolled mutant trees. It already paid off: two recorder mutants did NOT bite on the first run (a lazy global epoch; a warm-up case that never sent a late back-dated click), and both were test weaknesses, fixed before the stage closed.
+
+## 2026-12-04 — memory pass: events sidecar and shortcut
+- **Change:** new `project_events_sidecar.md` (the 11-28 schema predates the build; transcript mode ignores cursor; VoiceInk's tap can hold a key we registered; Joel's display is 1:1); added to `reference_macos_verification_traps.md` (lazy Swift globals, real vs constructed event timestamps, the 180 s foreground cap); added to `feedback_tests_that_pass_on_broken_code.md` (the two non-biting mutants, 1:1 geometry).
+- **Where:** memory
+- **Trigger:** the stage-1 brief never mentioned the existing schema, found only by reading feedbacknotes; a mutant that passed because of a lazy global; three foreground waits moved to the background at 175 s.
+- **Type:** scenario (each seen once), except the foreground-cap friction, seen in this session four times
+- **Revisit hypothesis:** the next quick-take input dispatch opens PLAN-EVENTS.md and the schema before planning; long suites are launched with run_in_background from the start, with no foreground until-loops.
+
+## Pending (light pass, 2026-12-04)
+- **Hand-rolled, judged not instruments yet:** a feedbacknotes `load_sidecar` oracle run under uv, and a host-clock line feeder (scratch only). Each was used once. If a second sidecar change needs the reader check, move the oracle into the repo as an opt-in step (it can't run in the public suite: it needs the private video repo).
+- **Session suite at ~222 s:** a `--only <case>` filter on `test/session-probe/run.sh` (it builds A and B and runs every case) would let a stage run its own cases inside the foreground cap. Proposed, not built; the lead decides.

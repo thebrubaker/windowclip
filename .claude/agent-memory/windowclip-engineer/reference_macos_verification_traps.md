@@ -1,9 +1,14 @@
 ---
 name: macos-verification-traps
-description: Traps hit proving Windowclip work — copied platform binaries die, Spotlight misses worktree bundles, swiftc "error" noise, a grep filter hiding a missing tool, AVAssetReader audio hanging, EOF readabilityHandlers spinning, proving "nothing changed"
+description: Traps hit proving Windowclip work — lazy Swift globals hid a timing bug, real vs constructed event timestamps, suites past the 180 s cap, copied platform binaries die, Spotlight misses worktree bundles, swiftc "error" noise, a grep filter hiding a missing tool, AVAssetReader audio hanging, EOF readabilityHandlers spinning, proving "nothing changed"
 metadata:
   type: reference
 ---
+
+**Added 2026-12-04 (events sidecar):**
+- **Swift globals outside `main.swift` are lazy.** A `let epoch = hostSeconds()` in Events.swift was first read at the first frame, not at launch, so a "t0 from process start" mutant changed nothing and the alignment test passed on it. Anything a seam or a test treats as "process start" goes in `main.swift`, whose globals run in order at launch.
+- **Real `NSEvent.timestamp` is the host clock** (the clock SCK stamps frames on): a passive global monitor saw real mouse moves delivered 0.39–9.2 ms after their stamp, never before. But **a constructed `CGEvent(source: nil)` has timestamp 0**, so it can't stand in for a real event in a clock check. `ProcessInfo.systemUptime`, `CMClockGetHostTimeClock` and Python's `time.clock_gettime(CLOCK_UPTIME_RAW)` agree to microseconds.
+- **The session probe now runs ~222 s and the full suite past the Bash tool's 180 s foreground cap.** Launch them with `run_in_background` and wait for the completion notice. A foreground `until grep …; do sleep; done` gets moved to the background at 175 s anyway and costs a round trip each time.
 
 **Added 2026-12-03 (quick HUD stages 4b and 2):**
 - **SIGTERM to `sh -c 'sleep 30'` kills the shell but not the sleep.** The orphaned sleep keeps the stdout pipe open, so `AfterStopRunner`'s `readDataToEndOfFile` waits for it anyway. A probe's slow after-stop command must `exec` its worker, so the pid that gets SIGTERM is the one holding the pipe. The real `feedbacknotes` may have its own children. That is why "cancel during Transcribing ends promptly" is a test-drive claim, not a probe claim.
