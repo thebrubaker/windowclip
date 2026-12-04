@@ -21,6 +21,10 @@ struct QuickRecordSettings: Equatable {
     /// Write `<stem>.events.jsonl` beside each quick take: the cursor path, clicks and scrolls,
     /// never keys. On unless the file says `"events": false`.
     var events = true
+    /// The hotkey that starts and stops a quick take. Read at launch only.
+    var shortcut = QuickShortcut.standard
+    /// Why the file's `"shortcut"` was not used, when it wasn't.
+    var shortcutProblem: String?
 
     static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
@@ -40,6 +44,18 @@ struct QuickRecordSettings: Equatable {
         }
         settings.maxSide = maxSide(json["maxSide"])
         settings.events = json["events"] as? Bool ?? true
+        switch json["shortcut"] {
+        case nil, is NSNull: break
+        case let text as String:
+            let parsed = QuickShortcut.parse(text)
+            if let shortcut = parsed.shortcut {
+                settings.shortcut = shortcut
+            } else {
+                settings.shortcutProblem = "shortcut \"\(text)\" not understood (\(parsed.problem ?? "?")); using \(QuickShortcut.defaultText)"
+            }
+        case let other?:
+            settings.shortcutProblem = "shortcut \(other) is not text; using \(QuickShortcut.defaultText)"
+        }
         return settings
     }
 
@@ -66,6 +82,8 @@ struct QuickRecordSettings: Equatable {
         p["command"] = command ?? NSNull()
         p["maxSide"] = maxSide ?? NSNull()
         p["events"] = events
+        p["shortcut"] = shortcut.text
+        if let shortcutProblem { p["shortcutProblem"] = shortcutProblem }
         return p
     }
 }

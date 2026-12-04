@@ -131,7 +131,28 @@ pathspec commits; nothing pushed or installed; runs past ~6 min go back to the l
   compare `feedbacknotes frame <video> <t> --cursor` against the sidecar's position at t on a few moves.
 - The sidecar reaching `feedbacknotes` on a real take (the after-stop command runs after the rename).
 
-## Next stage: the configurable shortcut (lead's ruling 4 applies)
-Stage 1 report has the plan: `"shortcut": "cmd+;"` in quick-record.json, read at launch; a bad hand-edited
-value logs, registers ⌘⇧;, and says so in state.json; VoiceInk's session event tap can hold ⌘; without
-RegisterEventHotKey failing, so dictation moves off ⌘; first.
+## Stage 3: the configurable shortcut (built 2026-12-04)
+- `app/Sources/QuickShortcut.swift`: `QuickShortcut.parse` (modifiers cmd/command, ctrl/control, opt/option/alt,
+  shift, then one key: a-z, 0-9, `; ' , . / [ ] \ - =` and the backtick, space, f1-f20, physical US positions). Refused: no
+  cmd/ctrl/opt, esc, cmd+opt+r (the picker), unknown keys or modifiers, a repeated modifier, a bad shape.
+  Canonical text orders cmd, ctrl, opt, shift. `clashes(with:)` against `CopySymbolicHotKeys` (measured: Carbon
+  flags, Spotlight's cmd+space reads 256; other bits masked off). `quickHotkeyReport` makes the launch log lines
+  and the state string.
+- `QuickRecordSettings.shortcut` / `shortcutProblem` (a hand-edited value that won't parse → the default plus a
+  problem line); `payload` carries both, so `state.json`'s `quickRecord` and the doctor show them.
+- `HotkeyManager.quickShortcut` overrides `.quick`'s keys; `lastStatus` keeps the OSStatus. `AppDelegate` logs the
+  report and publishes `quickHotkey` as `registered <keys>` / `failed <keys> (OSStatus n)` with `(the file's
+  shortcut was not understood)` / `(also a system shortcut)` appended. `Doctor.swift` passes `quickHotkey`
+  through and reads `quickRecord` from the file in both modes; the CLI's `--files` doctor does the same with
+  the TS parser.
+- CLI `quick --shortcut <keys>`: `src/shortcut.ts` (twin parser, same messages); refuses with exit 64.
+- Proof: `test/shortcut-suite` (in `test/run.sh`): both parsers on one 20-case table (`cases.json`), key codes,
+  the clash mask, the three report shapes. Doctor suite: bad shortcut → default + reason (app and CLI), good
+  shortcut read as written, live `quickHotkey` passed through. Mutants, all bite: Swift and TS modifier
+  refusal removed; settings ignoring the file; the problem dropped from the payload; Doctor not passing
+  `quickHotkey`.
+- Not proven (compile only): `HotkeyManager` registering the configured keys and `AppDelegate`'s glue. Testing
+  them would grab a real global hotkey on Joel's machine (the dev identity registers none). The test drive:
+  set `--shortcut cmd+;` with VoiceInk moved off ⌘; first, relaunch, check the log says `registered cmd+;`
+  and a press starts a take. VoiceInk's head-insert session event tap can swallow ⌘; while our registration
+  still succeeds.

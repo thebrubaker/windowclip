@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_SHORTCUT, parseShortcut } from "./shortcut";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
@@ -351,7 +352,7 @@ Usage:
   windowclip quick [--on|--off] [--folder <dir>] [--prefix <p>]
                    [--command <cmd> | --no-command]
                    [--max-side <px> | --max-side full]
-                   [--events | --no-events] [--root <dir>]
+                   [--events | --no-events] [--shortcut <keys>] [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
@@ -362,7 +363,10 @@ Usage:
                                     pixels), read at every ⌘⇧; press.
                                     --no-events stops writing
                                     <video>.events.jsonl (cursor path, clicks
-                                    and scrolls, never keys) beside each take
+                                    and scrolls, never keys) beside each take.
+                                    --shortcut sets the keys, e.g. cmd+; (default
+                                    cmd+shift+;; cmd, ctrl or opt required);
+                                    read at launch
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,
   with its own folder, socket and log, instead of the installed app.
@@ -789,6 +793,15 @@ function runQuick(rest: string[]): never {
     else if (a === "--prefix") change.prefix = value();
     else if (a === "--command") change.command = value();
     else if (a === "--no-command") change.command = null;
+    else if (a === "--shortcut") {
+      const v = value();
+      const parsed = parseShortcut(v);
+      if (parsed.problem !== undefined) {
+        console.error(`[windowclip] --shortcut ${v}: ${parsed.problem}`);
+        process.exit(64);
+      }
+      change.shortcut = parsed.text;
+    }
     else if (a === "--events") change.events = true;
     else if (a === "--no-events") change.events = false;
     else if (a === "--max-side") {
@@ -809,11 +822,11 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, shortcut: DEFAULT_SHORTCUT, ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
-    console.error(`[windowclip] wrote ${file}; ${APP_NAME} reads it at launch, so restart it for ⌘⇧; to change`);
+    console.error(`[windowclip] wrote ${file}; ${APP_NAME} reads it at launch, so restart it for quick record's keys or on/off to change`);
   }
   console.log(JSON.stringify({ file, ...next }, null, 2));
   process.exit(0);
@@ -842,6 +855,22 @@ function runDoctor(rest: string[]): never {
   const why = files ? "--files" : existsSync(plist) ? "this build has no --doctor" : `no app at ${app}`;
   console.log(JSON.stringify(doctorFromFiles(root, app, why), null, 2));
   process.exit(0);
+}
+
+/** What quick-record.json asks for, read the way the app reads it (shortcut included). */
+function quickRecordReport(support: string): Record<string, unknown> {
+  const file = (readJSON(resolve(support, "quick-record.json")) as Record<string, unknown> | undefined) ?? {};
+  const raw = file.shortcut;
+  let shortcut = DEFAULT_SHORTCUT;
+  let shortcutProblem: string | undefined;
+  if (typeof raw === "string") {
+    const parsed = parseShortcut(raw);
+    if (parsed.text !== undefined) shortcut = parsed.text;
+    else shortcutProblem = `shortcut "${raw}" not understood (${parsed.problem}); using ${DEFAULT_SHORTCUT}`;
+  } else if (raw !== undefined && raw !== null) {
+    shortcutProblem = `shortcut ${JSON.stringify(raw)} is not text; using ${DEFAULT_SHORTCUT}`;
+  }
+  return { enabled: file.enabled === true, events: file.events !== false, shortcut, ...(shortcutProblem ? { shortcutProblem } : {}) };
 }
 
 function doctorFromFiles(root: string | undefined, app: string, why: string): Record<string, unknown> {
@@ -878,6 +907,7 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
   report.next = next;
 
   const recents = (readJSON(resolve(support, "recents.json")) as { path: string }[] | undefined) ?? [];
+  report.quickRecord = quickRecordReport(support);
   report.recents = { count: recents.length, ...(recents[0] ? { newest: recents[0].path, newestExists: existsSync(recents[0].path) } : {}) };
   report.background = readJSON(resolve(support, "background.json")) ?? null;
 

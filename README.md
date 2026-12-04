@@ -265,6 +265,17 @@ Clicks and scrolls come from a global mouse monitor (AppKit asks for Accessibili
 only to monitor keys), and it never sees clicks on Windowclip's own pill.
 `windowclip quick --no-events` (`"events": false`) turns it off, from the next `⌘⇧;`.
 
+The keys are `⌘⇧;` unless `windowclip quick --shortcut <keys>` says otherwise
+(`"shortcut"` in `quick-record.json`, e.g. `cmd+;` or `ctrl+opt+k`): modifiers
+`cmd`, `ctrl`, `opt`, `shift`, then one key (a–z, 0–9, `; ' , . / [ ] \ - =`, the backtick,
+`space`, `f1`–`f20`, named by their US-keyboard position). It needs `cmd`, `ctrl`
+or `opt`; `esc` and `⌥⌘R` are refused. The app reads it at launch. A value it
+can't use, written by hand, falls back to `⌘⇧;`, and the log, `state.json` and
+`windowclip doctor` say why; the log also says when the keys are a system
+shortcut, and gives the error when another app holds them. An app that takes its
+keys through an event tap can hold them without the registration failing, so free
+the keys in that app first.
+
 **On `esc`:** it's a global hotkey, so it's grabbed from every other app while
 it's registered — which is why it's registered *only* for the seconds a pill is
 on screen and released in every exit path. Outside a session, `esc` is yours.

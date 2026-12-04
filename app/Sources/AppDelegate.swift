@@ -91,6 +91,8 @@ struct LaunchOptions {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    /// What `state.json` says about the quick hotkey: "none", or "registered <keys>" / "failed <keys> (OSStatus n)".
+    private var quickHotkeyState = "none"
     private let options: LaunchOptions
     private var pill: PillController?
     private var picker: PickerController?
@@ -193,7 +195,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showSetupIfIncomplete()
     }
 
-    /// ⌘⇧;, only when `quick-record.json` turns it on. Read once at launch.
+    /// The quick-take hotkey (⌘⇧; unless `"shortcut"` says otherwise), only when
+    /// `quick-record.json` turns quick record on. Read once at launch.
     private func registerQuickRecord(session: SessionController, identity: AppIdentity) {
         let settings = QuickRecordSettings.load()
         guard settings.enabled else {
@@ -202,11 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard identity.registersHotkeys else {
             return note("\(identity.name): quick record on, no hotkey; use the socket's quick")
         }
-        if HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() }) {
-            Log.write("app", "registered ⌘⇧; (quick record → \(settings.payload["folder"] ?? "?"), command: \(settings.command ?? "none"))")
-        } else {
-            Log.write("app", "could not register ⌘⇧; — another app is probably holding it")
-        }
+        HotkeyManager.shared.quickShortcut = settings.shortcut
+        HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() })
+        let report = quickHotkeyReport(shortcut: settings.shortcut, problem: settings.shortcutProblem,
+                                       status: HotkeyManager.shared.lastStatus,
+                                       systemClash: settings.shortcut.clashes(with: QuickShortcut.systemShortcuts()))
+        quickHotkeyState = report.state
+        for line in report.log { Log.write("app", line) }
+        Log.write("app", "quick record → \(settings.payload["folder"] ?? "?"), command: \(settings.command ?? "none")")
     }
 
     /// What `state.json` says about this copy, beside the session.
@@ -226,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "microphone": AVCaptureDevice.authorizationStatus(for: .audio).rawValue,
             ],
             "hotkey": identity.registersHotkeys ? (HotkeyManager.shared.isRegistered(.toggle) ? "registered" : "failed") : "none",
-            "quickHotkey": HotkeyManager.shared.isRegistered(.quick) ? "registered" : "none",
+            "quickHotkey": quickHotkeyState,
             "quickSocket": options.quickSocket,
             "socket": control != nil ? ControlServer.socketURL.path : "not listening",
         ]

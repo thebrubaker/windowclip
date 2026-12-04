@@ -1,0 +1,45 @@
+/** The quick-take shortcut, twin of QuickShortcut.parse in app/Sources/QuickShortcut.swift.
+ *  test/shortcut-suite holds both to one table. */
+
+export const DEFAULT_SHORTCUT = "cmd+shift+;";
+
+const MODIFIERS: { name: string; aliases: string[] }[] = [
+  { name: "cmd", aliases: ["cmd", "command"] },
+  { name: "ctrl", aliases: ["ctrl", "control"] },
+  { name: "opt", aliases: ["opt", "option", "alt"] },
+  { name: "shift", aliases: ["shift"] },
+];
+
+const KEYS = new Set<string>([
+  ..."abcdefghijklmnopqrstuvwxyz0123456789",
+  ";", "'", ",", ".", "/", "[", "]", "\\", "-", "=", "`", "space",
+  ...Array.from({ length: 20 }, (_, i) => `f${i + 1}`),
+]);
+
+export type ParsedShortcut = { text: string; problem?: undefined } | { text?: undefined; problem: string };
+
+export function parseShortcut(raw: string): ParsedShortcut {
+  const parts = raw.trim().toLowerCase().split("+");
+  const key = parts[parts.length - 1];
+  if (parts.length < 2 || !key || parts.slice(0, -1).includes("")) {
+    return { problem: "write it as modifiers and one key joined by +, like cmd+;" };
+  }
+  const names: string[] = [];
+  for (const part of parts.slice(0, -1)) {
+    const modifier = MODIFIERS.find((m) => m.aliases.includes(part));
+    if (!modifier) return { problem: `${part} is not a modifier (cmd, ctrl, opt, shift)` };
+    if (names.includes(modifier.name)) return { problem: `${modifier.name} appears twice` };
+    names.push(modifier.name);
+  }
+  if (key === "esc" || key === "escape") return { problem: "esc cancels a quick take, so it can't start one" };
+  if (!KEYS.has(key)) {
+    return { problem: `${key} is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = \`, space, f1-f20)` };
+  }
+  if (!names.some((n) => n === "cmd" || n === "ctrl" || n === "opt")) {
+    return { problem: "it needs cmd, ctrl or opt, or it would take that key from every app" };
+  }
+  const ordered = MODIFIERS.map((m) => m.name).filter((n) => names.includes(n));
+  const text = [...ordered, key].join("+");
+  if (text === "cmd+opt+r") return { problem: "cmd+opt+r is the picker's shortcut" };
+  return { text };
+}

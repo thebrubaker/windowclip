@@ -50,7 +50,7 @@ enum Doctor {
             out["take"] = session["take"] ?? 0
             if let request = session["request"] { out["request"] = request }
             out["next"] = session["next"] ?? [:]
-            for key in ["pid", "version", "build", "executable", "permissions", "hotkey", "socket"] {
+            for key in ["pid", "version", "build", "executable", "permissions", "hotkey", "quickHotkey", "socket"] {
                 if let v = live[key] { out[key] = v }
             }
         } else {
@@ -59,6 +59,7 @@ enum Doctor {
             out["phase"] = tail.lastPhase ?? "not running"
             out["next"] = predictNext(support: paths.support)
         }
+        out["quickRecord"] = QuickRecordSettings.load(from: paths.support.appendingPathComponent("quick-record.json")).payload
         out["recents"] = recents(paths.support.appendingPathComponent("recents.json"))
         out["background"] = json(paths.support.appendingPathComponent("background.json")) ?? NSNull()
         out["recorder"] = recorder(paths.bundle.appendingPathComponent("Contents/MacOS/recorder"))

@@ -37,6 +37,7 @@ else
 fi
 if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
+  [[ -f "$SRC/QuickShortcut.swift" ]] && QUICK+=("$SRC/QuickShortcut.swift")
   QUICK_A=("$HERE/a/quick-case.swift"); QUICK_B=("$HERE/b/quick-case.swift")
 else
   QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")

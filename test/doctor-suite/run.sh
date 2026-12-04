@@ -32,7 +32,7 @@ printf '{"selected":"Onlook/1B.png"}' > "$F/background.json"
 printf '[{"path":"/tmp/none.mp4","savedAt":1}]' > "$F/recents.json"
 printf '%s\n' "2026-11-13T10:00:00.000-08:00 [session] take 4: recording → saved" \
   "2026-11-13T10:00:04.000-08:00 [session] take 4: saved → idle" > "$F/Logs/windowclip-dev.log"
-state() { printf '{"pid":%s,"written":"x","build":"fixture","session":{"phase":"recording","take":9,"next":{"output":"/o.mp4","outputFrom":"default"}}}' "$1" > "$F/state.json"; }
+state() { printf '{"pid":%s,"written":"x","build":"fixture","quickHotkey":"failed cmd+; (OSStatus -9878)","session":{"phase":"recording","take":9,"next":{"output":"/o.mp4","outputFrom":"default"}}}' "$1" > "$F/state.json"; }
 doctor() { "$APPDIR/app" --doctor --doctor-root "$F"; }
 
 before="$("$HERE/snapshot.sh" "$F")"
@@ -57,6 +57,10 @@ state "$fake"
 r="$(doctor)"
 verdict "a live state.json is read" "$(jq -c '{mode,phase,take,build}' <<<"$r")" \
   test "$(jq -r '.state.stale, .mode, .predicted, .phase, .take, .build' <<<"$r" | paste -sd, -)" == "false,live,false,recording,9,fixture"
+if [[ -f "$TREE/app/Sources/QuickShortcut.swift" ]]; then
+  verdict "a live state.json's quick hotkey is reported" "$(jq -r .quickHotkey <<<"$r")" \
+    test "$(jq -r .quickHotkey <<<"$r")" == "failed cmd+; (OSStatus -9878)"
+fi
 kill "$fake"; wait "$fake" 2>/dev/null; fake=""
 
 want="$(lipo -archs "$APPDIR/Contents/MacOS/recorder") $(otool -l "$APPDIR/Contents/MacOS/recorder" | awk '/minos/{print $2}')"
@@ -91,6 +95,22 @@ verdict "CLI never executes a build without AppDoctor" "$(jq -r .why <<<"$r")" \
 rm -f "$WORK/ran-New.app"
 r="$(cli --files --root "$F" --app "$WORK/New.app")"
 verdict "CLI --files reads files only" "$(jq -r .why <<<"$r")" test ! -e "$WORK/ran-New.app" -a "$(jq -r .why <<<"$r")" == "--files"
+
+# quick-record.json: a hand-edited shortcut the app can't use is reported, with the default in its place.
+if [[ -f "$TREE/app/Sources/QuickShortcut.swift" ]]; then
+  printf '{"enabled":true,"shortcut":"shift+;"}' > "$F/quick-record.json"
+  r="$(doctor)"
+  verdict "--doctor: a bad shortcut reads as the default, and says why" "$(jq -c .quickRecord <<<"$r")" \
+    test "$(jq -r '.quickRecord.shortcut' <<<"$r")|$(jq -r '.quickRecord.shortcutProblem' <<<"$r" | grep -c 'shift+;')" == "cmd+shift+;|1"
+  r="$(cli --files --root "$F" --app "$WORK/Old.app")"
+  verdict "CLI --files: the same reading of the same file" "$(jq -c .quickRecord <<<"$r")" \
+    test "$(jq -r '.quickRecord.shortcut' <<<"$r")|$(jq -r '.quickRecord.shortcutProblem' <<<"$r" | grep -c 'shift+;')" == "cmd+shift+;|1"
+  printf '{"enabled":true,"shortcut":"cmd+;"}' > "$F/quick-record.json"
+  r="$(doctor)"
+  verdict "--doctor: a good shortcut is read as written" "$(jq -c .quickRecord <<<"$r")" \
+    test "$(jq -r '.quickRecord.shortcut, (.quickRecord.shortcutProblem // "none")' <<<"$r" | paste -sd, -)" == "cmd+;,none"
+  rm -f "$F/quick-record.json"
+fi
 
 echo "doctor suite: $([[ $fail == 0 ]] && echo "all pass" || echo failing)"
 exit $fail

@@ -1,0 +1,22 @@
+[
+  { "in": "cmd+shift+;", "text": "cmd+shift+;" },
+  { "in": "cmd+;", "text": "cmd+;" },
+  { "in": "Shift+Command+;", "text": "cmd+shift+;" },
+  { "in": " alt+ctrl+K ", "text": "ctrl+opt+k" },
+  { "in": "option+f13", "text": "opt+f13" },
+  { "in": "cmd+space", "text": "cmd+space" },
+  { "in": "ctrl+`", "text": "ctrl+`" },
+  { "in": "cmd+\\", "text": "cmd+\\" },
+  { "in": "cmd+7", "text": "cmd+7" },
+  { "in": ";", "problem": "write it as modifiers and one key joined by +, like cmd+;" },
+  { "in": "cmd+", "problem": "write it as modifiers and one key joined by +, like cmd+;" },
+  { "in": "cmd++;", "problem": "write it as modifiers and one key joined by +, like cmd+;" },
+  { "in": "", "problem": "write it as modifiers and one key joined by +, like cmd+;" },
+  { "in": "hyper+;", "problem": "hyper is not a modifier (cmd, ctrl, opt, shift)" },
+  { "in": "cmd+command+;", "problem": "cmd appears twice" },
+  { "in": "cmd+esc", "problem": "esc cancels a quick take, so it can't start one" },
+  { "in": "cmd+return", "problem": "return is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = `, space, f1-f20)" },
+  { "in": "cmd+f21", "problem": "f21 is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = `, space, f1-f20)" },
+  { "in": "shift+;", "problem": "it needs cmd, ctrl or opt, or it would take that key from every app" },
+  { "in": "opt+cmd+r", "problem": "cmd+opt+r is the picker's shortcut" }
+]

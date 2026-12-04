@@ -67,6 +67,11 @@ final class HotkeyManager {
         }
     }
 
+    /// The quick-take keys from quick-record.json; nil is ⌘⇧;.
+    var quickShortcut: QuickShortcut?
+    /// The OSStatus of the last registration attempt.
+    private(set) var lastStatus: OSStatus = noErr
+
     private var handlerRef: EventHandlerRef?
     private var registered: [Binding: EventHotKeyRef] = [:]
     private var actions: [Binding: () -> Void] = [:]
@@ -93,9 +98,11 @@ final class HotkeyManager {
 
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x7374_6773 /* 'stgs' */), id: binding.rawValue)
+        let custom = binding == .quick ? quickShortcut : nil
         let status = RegisterEventHotKey(
-            binding.keyCode, binding.modifiers, id, GetApplicationEventTarget(), 0, &ref
+            custom?.keyCode ?? binding.keyCode, custom?.modifiers ?? binding.modifiers, id, GetApplicationEventTarget(), 0, &ref
         )
+        lastStatus = status
         guard status == noErr, let ref else {
             // Most likely another app already owns this combination.
             note("hotkey \(binding) registration failed (OSStatus \(status)) — is it taken?")
