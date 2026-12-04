@@ -68,3 +68,70 @@ pathspec commits; nothing pushed or installed; runs past ~6 min go back to the l
 - Stage 2 (build), 2026-12-04:
   - [x] `test/mutant.sh` (bites on the Finalize rename mutant; passes-through a log-string mutant as
         DOES NOT BITE; refuses a find that isn't unique)
+  - [x] Clock check (scratch probe, not committed): a global monitor for mouse-moved in a no-window
+        process from my cmux shell saw 2267 of Joel's real moves in 90 s; delivery host time minus
+        `NSEvent.timestamp` was min 0.39, median 0.54, p95 5.41, max 9.22 ms, never negative. So
+        `NSEvent.timestamp` is the host clock SCK stamps frames on. (cmux holds Accessibility, so this
+        says nothing about whether the monitor needs a grant; the test drive does.) A constructed
+        `CGEvent(source: nil)` has timestamp 0, so it can't stand in for a real event.
+  - [x] App: `events` in quick-record.json → `SessionRequest.events` → `Recorder.prepare(events:)` sets or
+        removes `RECORDER_EVENTS`, pipes stdin to `EventForwarder`; a cancel trashes the sidecar too.
+
+  - [x] Recorder: `cmd/recorder/Events.swift` (EventLog, PointerGeometry, synthetic pointer seam), hooks in
+        `Writer.swift` (session start, each appended frame), marker square in `SyntheticSource`, wiring in
+        `main.swift` (`makeEventLog`, `finish` after the mp4's rename). Records are kept in memory and written
+        once (hidden, then renamed), so nothing is on disk for a discarded or failed take. Drag = the button
+        came up more than 4 points from where it went down (from the click events' own points; the polled
+        path is a different source and made every press read as a drag in the first run).
+  - [x] Recorder suite `test/recorder-suite/events.swift` (runs when the tree has Events.swift): header,
+        end, moves from t=0, square-vs-sidecar within 12 px (measured worst 1.3 px over six frame times),
+        exact mapping of a click, back-dated click placed at its own time (±2 ms), double click n=2, one
+        drag, scroll bursts n=1 and n=8; lifecycle: no env, window target, SIGUSR2, exit 3, warm-up clicks,
+        parent SIGKILL.
+  - [x] Oracle: feedbacknotes' own `find_sidecar`/`load_sidecar`/`describe_events` (run under uv, read-only,
+        scratch script) read a synthetic sidecar with no note, `source: sidecar …`, and printed the click,
+        drag and scroll lines. Script: scratch `oracle/oracle.py`; feeder `feed.py` stamps lines with
+        `time.clock_gettime(CLOCK_UPTIME_RAW)`, which is the host clock.
+  - [x] CLI `quick --events | --no-events` (twin default true); `docs/windowclip-events.schema.json` is the
+        canonical schema (wording updated for what ships, no personal names).
+  - [x] Recorder mutants, all bite (each `test/mutant.sh test/recorder-suite/run.sh cmd/recorder/Events.swift …`):
+        mapping (`* Double(videoW) / bounds.width,` → `* scale,`: worst 759 px, click at x 200 not 127);
+        t0 (`self.t0 = pts` → `self.t0 = syntheticEpoch`: worst 72.8 px); receipt time (`let t = ts - t0` →
+        `received - t0`); rename skipped (`guard rename(partial, final) == 0` → `guard true`); before-t0 guard
+        removed (one late back-dated click written).
+        Two of these first DID NOT BITE, and both were fixed in the test or the seam, not by loosening:
+        `syntheticEpoch` was a lazy global in Events.swift, so it was first read at the first frame and a
+        t0-from-process-start bug was invisible; it now lives in main.swift, set at launch. The warm-up
+        click case only sent clicks before t0 existed; it now also sends a back-dated click after go.
+  - [x] Session probe green with `b/events-case.swift` (only for trees with EventForwarder.swift; old trees get
+        `events-case-none.swift`): quick take → `events=1 stdin=pipe` + sidecar; next ordinary take
+        `events=none` though the probe's own env has RECORDER_EVENTS=1; `"events": false` → none; double-Esc
+        cancel trashes video and sidecar; settings parsing; the forwarder's exact lines and no key line.
+        The stand-in recorder records `events=` and `stdin=` and writes a sidecar on TERM when asked.
+        `quick-case`/`esc-case` now count only `.mp4` files (a sidecar would have broken their counts).
+  - [x] Session mutants, all bite (`test/mutant.sh test/session-probe/run.sh …`): Recorder.swift
+        `env["RECORDER_EVENTS"] = events ? "1" : nil` → `… : env["RECORDER_EVENTS"]` (the ordinary take and
+        the events-off take get `events=1`); SessionController `if FileManager.default.fileExists(atPath:
+        sidecar.path) {` → `if false {` (only the mp4 trashed); QuickRecord `settings.events = json["events"]
+        as? Bool ?? true` → `= true` (parsing reads [true, true, true, true]).
+  - [x] CPU: a 22 s synthetic 1920x1080 display take, CPU time between 4 s and 19 s: 0.93 s without
+        RECORDER_EVENTS, 0.97 s with the real pointer poller (about 0.2% of a core, inside run-to-run noise).
+        The real poller read a position from my shell (1 move: the cursor didn't move); that sidecar was
+        deleted with its take.
+  - [x] Commits: `7dd51f3` mutant runner, `cee52b5` recorder side + suite + schema, `d659841` app, CLI,
+        README, probe.
+
+## What only the test drive proves (Joel's go, through the lead)
+- That the global monitor needs no grant in the installed app (the clock probe ran under cmux, which holds
+  Accessibility). If a prompt appears or clicks never arrive: stop and report, per ruling 1. The recorder's
+  `events:` log line counts downs and scroll bursts and prints the input lag; a lag far outside 0–50 ms, or
+  `CLOCK MISMATCH`, means the clocks disagree in the real app.
+- That a click on the pill is absent from the sidecar (documented AppKit behaviour, untested here).
+- Cursor-vs-frame latency on real ScreenCaptureKit frames (the synthetic seam has no capture latency):
+  compare `feedbacknotes frame <video> <t> --cursor` against the sidecar's position at t on a few moves.
+- The sidecar reaching `feedbacknotes` on a real take (the after-stop command runs after the rename).
+
+## Next stage: the configurable shortcut (lead's ruling 4 applies)
+Stage 1 report has the plan: `"shortcut": "cmd+;"` in quick-record.json, read at launch; a bad hand-edited
+value logs, registers ⌘⇧;, and says so in state.json; VoiceInk's session event tap can hold ⌘; without
+RegisterEventHotKey failing, so dictation moves off ⌘; first.

@@ -62,7 +62,7 @@ bun run test            # same as test/run.sh
 
 About 200 s on the mini (session about 150 s, recorder about 35 s), measured 2026-12-02. That is past the Bash tool's 180 s foreground limit, so run it in the background. All of it runs in fresh `/tmp` directories. There is no app, no screen capture and no prompt. It runs:
 - **session** (`test/session-probe/run.sh`, about 150 s on the mini): compiles the shipping `SessionController.swift` and `Recorder.swift` against stubs and a stand-in recorder script.
-- **recorder** (`test/recorder-suite/run.sh`, about 35 s on the mini): builds `cmd/recorder/*.swift` and drives the real binary, muted, on synthetic frames (`RECORDER_SOURCE=synthetic[:WxH]`). It covers size math, partial→rename, replacing a file, SIGUSR2 discard, duration, handshake and gate. Frame n carries n as a barcode; display takes reach the file unscaled, so the suite reads the first frame's number back. Audio uses `RECORDER_AUDIO_SOURCE=synthetic:tone[:<dBFS>]|synthetic:silence` in place of the mic, which is then never opened: the `windowclip:level` lines are checked against the file's own audio RMS, and the `mic open`/`mic none`/`mic silent` lines are checked too.
+- **recorder** (`test/recorder-suite/run.sh`, about 35 s on the mini): builds `cmd/recorder/*.swift` and drives the real binary, muted, on synthetic frames (`RECORDER_SOURCE=synthetic[:WxH]`). It covers size math, partial→rename, replacing a file, SIGUSR2 discard, duration, handshake and gate, and the events sidecar (`events.swift`: `RECORDER_POINTER_SOURCE=synthetic:<W>x<H>` circles a white square through the frames, and the sidecar must sit on it). Frame n carries n as a barcode; display takes reach the file unscaled, so the suite reads the first frame's number back. Audio uses `RECORDER_AUDIO_SOURCE=synthetic:tone[:<dBFS>]|synthetic:silence` in place of the mic, which is then never opened: the `windowclip:level` lines are checked against the file's own audio RMS, and the `mic open`/`mic none`/`mic silent` lines are checked too.
 - **identity** (`test/identity-suite/run.sh`, about 2 s): the bundle id → identity → paths mapping (prod, dev, none, unknown and near-misses), a raw binary and dev/unknown bundles reporting their real paths, `ControlServer` refusing a live socket and clearing a stale one, the plists `identity.sh` writes, and the CLI's `--dev`. The prod id is checked through the mapping only; nothing under Joel's bundle id is run.
 - **doctor** (`test/doctor-suite/run.sh`, about 10 s): `--doctor` on fixtures (a dead pid and a wrong process flagged stale, a live state read, the recorder's arch, minos and sha, nothing in the fixture changed, with a control that catches one appended line), and `windowclip doctor` running `--doctor` only for a bundle whose plist has `AppDoctor`.
 - **clickzoom** only with `test/run.sh --clickzoom` (or `bun run test:clickzoom`). It renders video through Remotion, so run it on stella or legion-tower, not the m3.
@@ -80,7 +80,13 @@ test/session-probe/run.sh /tmp/wc-3fe3170 || echo "failed, as it must"
 rm -rf /tmp/wc-3fe3170
 ```
 
-The recorder suite must fail "partial renamed" on a copy of `cmd/recorder` whose `Finalize.swift` skips the `rename` (`guard true else {`); pass the copy's parent as the tree.
+The recorder suite must fail "partial renamed" on a copy of `cmd/recorder` whose `Finalize.swift` skips the `rename`:
+
+```sh
+test/mutant.sh test/recorder-suite/run.sh cmd/recorder/Finalize.swift 'guard rename(partial.path, outputPath) == 0 else {' 'guard true else {'
+```
+
+`test/mutant.sh <suite run.sh> <file> <find> <replace>` copies the working tree's `app/`, `cmd/` and `src/`, makes one literal swap (refused unless it changes exactly one line), runs the suite on the copy and exits 0 only when the suite fails. A suite that exits without a FAIL line (a mutant that didn't build) is reported, not counted as a bite. Make one mutant per invariant you add.
 
 Recordings are lossy, so compare output by PSNR against an A/A floor, never at zero. On the m3, 2 s synthetic window takes read 35.8-42.3 dB against each other, and a 0.5% padding change reads 27.4 dB.
 
