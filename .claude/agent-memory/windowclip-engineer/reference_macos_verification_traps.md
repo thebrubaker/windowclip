@@ -5,6 +5,11 @@ metadata:
   type: reference
 ---
 
+**Added 2026-12-03 (quick HUD stages 4b and 2):**
+- **SIGTERM to `sh -c 'sleep 30'` kills the shell but not the sleep.** The orphaned sleep keeps the stdout pipe open, so `AfterStopRunner`'s `readDataToEndOfFile` waits for it anyway. A probe's slow after-stop command must `exec` its worker, so the pid that gets SIGTERM is the one holding the pipe. The real `feedbacknotes` may have its own children. That is why "cancel during Transcribing ends promptly" is a test-drive claim, not a probe claim.
+- **Probe stubs are shared with old trees** (`3fe3170`, base commits), so a stub can't name a type the old trees lack. Add the new property from a separate file, included only when the tree has the new source, as an extension backed by `static` storage (an extension can't hold a stored property). That's how `mic-pill-stub.swift` works.
+- **A mutant shows which check catches what.** The first mutant (every take gets a meter) failed exactly the one gate check and showed the DIG-2652 leak shape in its detail line. Make one mutant per invariant, and quote its failing line in the report.
+
 **Added 2026-12-02 (stage 3 of the quick HUD, on the mini):**
 - **A build behind `| grep error:` can fail without anyone seeing it.** `pnpm run build:recorder` printed "pnpm: No such file or directory", the filter dropped it, and the stale binary looked fresh. It was caught only because `git status` didn't list the binary. After any filtered build, check the artifact (its mtime, or `git status`), not the silence. pnpm has been on the mini since 2026-12-02 (lead).
 - **An AVAssetReader decoding audio hung forever** when the main thread waited on it with a semaphore (`copyNextSampleBuffer` waiting on `readerOfflineMixer`). The suite sat at 1700% CPU, and the Bash tool moved it to the background at 180 s. ExtAudioFile (`ExtAudioFileOpenURL` with a float client format) reads an mp4's AAC track synchronously, and it matched ffmpeg astats to 0.01 dB. It returns an error for a file with no audio track.

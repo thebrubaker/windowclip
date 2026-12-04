@@ -11,5 +11,6 @@
 - [macOS verification traps](reference_macos_verification_traps.md) — copied /bin/sleep dies; mdfind blind; a grep filter hides a missing tool; AVAssetReader hang; EOF handler spin
 - [Mac mini is the daily machine](project_mini_daily_machine.md) — since 2026-11-21; Developer ID there since ~12-01; no built-in mic (USB adapter default); tests ~200 s; CLI from ~/Code/windowclip
 - [VoiceInk and heatlog for scoring](reference_voiceink_and_heatlog_for_scoring.md) — read-only ground truth for the buffer day; ZTIMESTAMP lag, heatlog tables, sqlite text trap
-- [Quick-take Esc cancel and mic HUD](project_quick_cancel_hud.md) — Esc is Joel's 11-12 ruling; VoiceInk double-Esc model + source path; mic floor −66 dBFS
-- [Token estimates run low](feedback_token_estimates.md) — I said 150k, harness counted 293k; double the gut figure at checkpoints
+- [Quick-take meter and double Esc](project_quick_cancel_hud.md) — Esc rulings (11-12, 12-03), held during Transcribing swallowed a press 12-04; recents at after-stop end
+- [Token estimates run low](feedback_token_estimates.md) — 2x low twice (150k vs 293k, 90k vs 200k); double the gut figure; Read before Edit
+- [Pill taste](feedback_pill_taste.md) — calm when fine, colour only on a warning word; show pill-render sheets before wiring
