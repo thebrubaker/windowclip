@@ -8,7 +8,7 @@ import Foundation
 
 struct QuickRecordSettings: Equatable {
     var enabled = false
-    /// Nil: the Desktop, beside every other take.
+    /// Nil: a folder per day under `defaultHome`. Set: every take in that one folder.
     var folder: URL?
     var prefix = "recording-"
     /// Run as `<command> <video path>` through the user's login shell. Nil or
@@ -28,6 +28,14 @@ struct QuickRecordSettings: Equatable {
 
     static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
+
+    /// Tests point this at a scratch folder, so no probe makes a folder in the user's home.
+    nonisolated(unsafe) static var homeOverride: URL?
+    /// `~/<app name>`: quick takes go in a folder per day under it unless the file names a folder.
+    static var defaultHome: URL {
+        homeOverride ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(AppIdentity.current.name, isDirectory: true)
+    }
 
     static func load(from url: URL = fileURL) -> QuickRecordSettings {
         guard let data = try? Data(contentsOf: url),
@@ -74,11 +82,13 @@ struct QuickRecordSettings: Equatable {
     }
 
     func outputURL(now: Date = Date()) -> URL {
-        recordingURL(in: folder ?? desktopDirectory(), prefix: prefix, now: now)
+        let day = Self.defaultHome.appendingPathComponent(dayStamp(now), isDirectory: true)
+        return recordingURL(in: folder ?? day, prefix: prefix, now: now)
     }
 
     var payload: [String: Any] {
-        var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": (folder ?? desktopDirectory()).path]
+        var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": folder?.path ?? NSNull(),
+                                "takesGoTo": folder?.path ?? Self.defaultHome.appendingPathComponent("<yyyy-MM-dd>").path]
         p["command"] = command ?? NSNull()
         p["maxSide"] = maxSide ?? NSNull()
         p["events"] = events
@@ -98,11 +108,22 @@ func desktopDirectory() -> URL {
         ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Desktop")
 }
 
+/// Gregorian digits in local time whatever the user's calendar, so a take's day
+/// folder and its name agree with each other and with every other Mac.
+func takeStamp(_ format: String, _ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.timeZone = .current
+    formatter.dateFormat = format
+    return formatter.string(from: date)
+}
+
+func dayStamp(_ date: Date) -> String { takeStamp("yyyy-MM-dd", date) }
+
 /// `<folder>/<prefix><yyyy-MM-dd-HHmmss>.mp4`, numbered past any file already there.
 func recordingURL(in folder: URL, prefix: String, now: Date) -> URL {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-    let stem = "\(prefix)\(formatter.string(from: now))"
+    let stem = "\(prefix)\(takeStamp("yyyy-MM-dd-HHmmss", now))"
     var candidate = folder.appendingPathComponent("\(stem).mp4")
     var n = 2
     while FileManager.default.fileExists(atPath: candidate.path) {

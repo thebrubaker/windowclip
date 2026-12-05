@@ -112,5 +112,24 @@ if [[ -f "$TREE/app/Sources/QuickShortcut.swift" ]]; then
   rm -f "$F/quick-record.json"
 fi
 
+# Where quick takes go: a folder per day under ~/<app name>, or the file's one folder; --doctor and the CLI agree.
+if grep -q homeOverride "$TREE/app/Sources/QuickRecord.swift" 2>/dev/null; then
+  qcli() { (cd "$TREE" && bun src/cli.ts --dev quick --root "$F" "$@" 2>/dev/null); }
+  printf '{"enabled":true}' > "$F/quick-record.json"
+  byday="$HOME/$("$TREE/app/identity.sh" get dev name)/<yyyy-MM-dd>"
+  r="$(doctor)"; c="$(cli --files --root "$F" --app "$WORK/Old.app")"
+  verdict "no folder: --doctor and the CLI both say a folder per day under ~/<app name>" \
+    "$(jq -r .quickRecord.takesGoTo <<<"$r") | $(jq -r .quickRecord.takesGoTo <<<"$c")" \
+    test "$(jq -r .quickRecord.takesGoTo <<<"$r")|$(jq -r .quickRecord.takesGoTo <<<"$c")" == "$byday|$byday"
+  q="$(qcli --folder /tmp/wc-flat)"
+  r="$(doctor)"
+  verdict "quick --folder <dir>: every take in that folder" "$(jq -r .quickRecord.takesGoTo <<<"$r")" \
+    test "$(jq -r .takesGoTo <<<"$q")|$(jq -r .quickRecord.takesGoTo <<<"$r")" == "/tmp/wc-flat|/tmp/wc-flat"
+  q="$(qcli --folder default)"
+  verdict "quick --folder default: back to the folder per day" "$(jq -c '{folder,takesGoTo}' <<<"$q")" \
+    test "$(jq -r '.folder' "$F/quick-record.json")|$(jq -r .quickRecord.takesGoTo <<<"$(doctor)")" == "null|$byday"
+  rm -f "$F/quick-record.json"
+fi
+
 echo "doctor suite: $([[ $fail == 0 ]] && echo "all pass" || echo failing)"
 exit $fail

@@ -39,7 +39,7 @@ import Foundation
     check("no sound when capture goes live: the pill shows it", sink.sounds.isEmpty, "\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(1.5)
-    let expected = "Video feedback: \(take.output) (3.00 s)\n[00:00-00:02] hello there"
+    let expected = "Screen recording \(take.output) (0:03).\n\nhello there\n\nand a second paragraph"
     check("clipboard gets the command's output once, trailing newlines trimmed", sink.copies == [expected],
           sink.copies.map { $0.debugDescription }.joined(separator: " | "))
     check("no sound when the clipboard is ready", sink.sounds.isEmpty, "\(sink.sounds)")
@@ -83,7 +83,7 @@ import Foundation
 
     let viaToggle = quickTake("toggle", standInCommand(scratch), stopWith: { s.toggle() })
     check("⌥⌘R stops a quick take and the after-stop step still runs",
-          viaToggle.copy?.hasPrefix("Video feedback: \(viaToggle.output)") == true, "\(viaToggle.copy.debugDescription)")
+          viaToggle.copy?.hasPrefix("Screen recording \(viaToggle.output) (") == true, "\(viaToggle.copy.debugDescription)")
 
     // A new quick take while the last one is still transcribing: the late result
     // reaches the clipboard once and leaves the live take's pill alone.

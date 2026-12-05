@@ -27,7 +27,7 @@ import Foundation
     check("quick take saved under its prefix", made.count == 1 && body.hasPrefix("take"), "\(made) = \(body.trimmingCharacters(in: .newlines))")
     check("quick take's recorder gets RECORDER_MAX_SIDE=1920", body.contains("max=1920"), body.trimmingCharacters(in: .newlines))
     check("clipboard names the saved file, once", sink.copies.count == 1
-            && sink.copies.first?.hasPrefix("Video feedback: \(file) (") == true && sink.sounds.isEmpty,
+            && sink.copies.first?.hasPrefix("Screen recording \(file) (") == true && sink.sounds.isEmpty,
           "\(sink.copies.map { $0.debugDescription }) sounds=\(sink.sounds)")
     pump(4.7)
 

@@ -233,11 +233,17 @@ For talking over your screen: `⌘⇧;` records the whole display under the poin
 at once, with no picker and no countdown, cursor and microphone included. The
 pill shows when capture is live (about half a second after the press). `⌘⇧;`
 again (or `⌥⌘R`, or the pill's Stop) stops it, and the clipboard gets the file's
-path. There is no cancel. Turn it on, and choose where takes land:
+path. There is no cancel. Turn it on:
 
 ```sh
-windowclip quick --on --folder ~/Movies/Talkovers --prefix talkover-
+windowclip quick --on
 ```
+
+Takes land in a folder per day under your home folder, named after the app:
+`~/Windowclip/2026-12-05/recording-2026-12-05-143012.mp4`, with the take's
+`.events.jsonl` beside it. `--folder <dir>` puts every take in that one folder
+instead (`--prefix talkover-` changes the name), and `--folder default` goes back
+to the folder per day. Both apply from the next take.
 
 Add `--command <cmd>` to run `<cmd> <video path>` after each quick take is saved,
 through your login shell (`$SHELL -l -c`, so it sees your terminal's PATH), and

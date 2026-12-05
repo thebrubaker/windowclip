@@ -349,7 +349,7 @@ Usage:
                                     do, as JSON; reads only, starts nothing
   windowclip paths                  print the app, folder, socket and log this
                                     CLI talks to, as JSON
-  windowclip quick [--on|--off] [--folder <dir>] [--prefix <p>]
+  windowclip quick [--on|--off] [--folder <dir> | --folder default] [--prefix <p>]
                    [--command <cmd> | --no-command]
                    [--max-side <px> | --max-side full]
                    [--events | --no-events] [--shortcut <keys>] [--root <dir>]
@@ -358,6 +358,9 @@ Usage:
                                     it's saved the clipboard gets the path, or
                                     what \`<cmd> <video path>\` printed. Off by
                                     default; the app reads it at launch.
+                                    Takes go in a folder per day under
+                                    ~/${APP_NAME} (--folder default), or all in
+                                    --folder <dir>.
                                     --max-side caps the take's longer side
                                     (default 1920; full = the display's own
                                     pixels), read at every ⌘⇧; press.
@@ -789,7 +792,10 @@ function runQuick(rest: string[]): never {
     };
     if (a === "--on") change.enabled = true;
     else if (a === "--off") change.enabled = false;
-    else if (a === "--folder") change.folder = resolve(value().replace(/^~(?=\/|$)/, homedir()));
+    else if (a === "--folder") {
+      const v = value();
+      change.folder = v === "default" ? null : resolve(v.replace(/^~(?=\/|$)/, homedir()));
+    }
     else if (a === "--prefix") change.prefix = value();
     else if (a === "--command") change.command = value();
     else if (a === "--no-command") change.command = null;
@@ -828,8 +834,14 @@ function runQuick(rest: string[]): never {
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
     console.error(`[windowclip] wrote ${file}; ${APP_NAME} reads it at launch, so restart it for quick record's keys or on/off to change`);
   }
-  console.log(JSON.stringify({ file, ...next }, null, 2));
+  console.log(JSON.stringify({ file, ...next, takesGoTo: quickTakesGoTo(next.folder) }, null, 2));
   process.exit(0);
+}
+
+/** Twin of QuickRecordSettings.outputURL: one folder when the file names one,
+ *  else a folder per day under ~/<app name>. */
+function quickTakesGoTo(folder: unknown): string {
+  return typeof folder === "string" && folder !== "" ? folder : resolve(homedir(), APP_NAME, "<yyyy-MM-dd>");
 }
 
 function runDoctor(rest: string[]): never {
@@ -870,7 +882,10 @@ function quickRecordReport(support: string): Record<string, unknown> {
   } else if (raw !== undefined && raw !== null) {
     shortcutProblem = `shortcut ${JSON.stringify(raw)} is not text; using ${DEFAULT_SHORTCUT}`;
   }
-  return { enabled: file.enabled === true, events: file.events !== false, shortcut, ...(shortcutProblem ? { shortcutProblem } : {}) };
+  return {
+    enabled: file.enabled === true, events: file.events !== false, shortcut, takesGoTo: quickTakesGoTo(file.folder),
+    ...(shortcutProblem ? { shortcutProblem } : {}),
+  };
 }
 
 function doctorFromFiles(root: string | undefined, app: string, why: string): Record<string, unknown> {

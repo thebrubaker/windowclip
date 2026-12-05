@@ -6,6 +6,7 @@ import Foundation
 @MainActor func probeA() {
     let scratch = CommandLine.arguments[1]
     configureLogging(scratch)
+    isolateHome(scratch)
     let agentOut = URL(fileURLWithPath: "\(scratch)/agent.mp4")
     FileManager.default.createFile(atPath: agentOut.path, contents: Data("agent".utf8))
     Recorder.defaultPath = "\(scratch)/recording-DEFAULT.mp4"
@@ -33,6 +34,7 @@ import Foundation
     devCommandCases(s, w)
     stateFileCases(s, w, scratch: scratch)
     quickCases(s, pill, w, scratch: scratch)
+    homeCases(s, pill: pill, scratch: scratch)
     for (i, p) in Recorder.prepares.enumerated() { print("      prepare[\(i)] output=\(p.output) bg=\(p.background)") }
     dumpLog()
 }

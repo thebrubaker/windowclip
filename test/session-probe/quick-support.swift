@@ -19,11 +19,19 @@ func plainShell(_ scratch: String) -> String {
     return path
 }
 
-/// Stands in for `feedbacknotes transcript`: prints a header and one line.
+/// Stands in for `feedbacknotes transcript`: `Screen recording <~path> (m:ss).`,
+/// then paragraphs, then trailing newlines the runner must trim.
 func standInCommand(_ scratch: String) -> String {
     let path = "\(scratch)/after-stop-stand-in"
-    try? "#!/bin/sh\nprintf 'Video feedback: %s (%s s)\\n[00:00-00:02] hello there\\n\\n\\r\\n' \"$1\" \"$WINDOWCLIP_DURATION\"\n"
-        .write(toFile: path, atomically: true, encoding: .utf8)
+    let script = #"""
+        #!/bin/sh
+        p="$1"
+        case "$p" in "$HOME"/*) p="~${p#"$HOME"}" ;; esac
+        s=$(printf '%.0f' "$WINDOWCLIP_DURATION")
+        printf 'Screen recording %s (%d:%02d).\n\nhello there\n\nand a second paragraph\n\n\r\n' "$p" $((s / 60)) $((s % 60))
+
+        """#
+    try? script.write(toFile: path, atomically: true, encoding: .utf8)
     chmod(path, 0o755)
     return path
 }

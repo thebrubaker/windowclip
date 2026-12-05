@@ -212,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                        systemClash: settings.shortcut.clashes(with: QuickShortcut.systemShortcuts()))
         quickHotkeyState = report.state
         for line in report.log { Log.write("app", line) }
-        Log.write("app", "quick record → \(settings.payload["folder"] ?? "?"), command: \(settings.command ?? "none")")
+        Log.write("app", "quick record → \(settings.payload["takesGoTo"] ?? "?"), command: \(settings.command ?? "none")")
     }
 
     /// What `state.json` says about this copy, beside the session.
