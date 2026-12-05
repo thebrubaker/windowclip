@@ -92,9 +92,20 @@ func eventsSidecar() throws {
     t.send("down \(hostNow()) \(at(500, 600)) left 1")
     Thread.sleep(forTimeInterval: 0.2)
     t.send("up \(hostNow()) \(at(600, 600)) left")
+    Thread.sleep(forTimeInterval: 0.2)
+    let repeatedDown = "down \(hostNow()) \(at(900, 700)) left 1"
+    t.send(repeatedDown)
+    t.send(repeatedDown)
+    Thread.sleep(forTimeInterval: 0.05)
+    t.send("up \(hostNow()) \(at(900, 700)) left")
     Thread.sleep(forTimeInterval: 0.4)
-    for _ in 0..<8 {
-        t.send("scroll \(hostNow()) \(at(800, 500))")
+    var scrollSent: [Double] = []
+    for i in 0..<8 {
+        let stamp = hostNow()
+        scrollSent.append(stamp)
+        let line = "scroll \(stamp) \(at(800, 500))"
+        t.send(line)
+        if i == 3 { t.send(line) }
         Thread.sleep(forTimeInterval: 0.02)
     }
     let status = t.finish(timeout: 20)
@@ -159,13 +170,18 @@ func eventsSidecar() throws {
     check("a press moved 100 points before release is one drag, from where it went down",
           ups.filter { ($0["dragged"] as? Bool) == true }.count == 1 && abs(num(drag ?? [:], "fromX") - 500 * k) < 0.06,
           "ups: \(ups.map { "\($0["dragged"] ?? "-")" })")
-    check("scrolls become bursts with counts: one alone, then eight 20 ms apart",
+    let sentSpan = (scrollSent.last ?? 0) - (scrollSent.first ?? 0)
+    check("scrolls become bursts with counts: one alone, then eight about 20 ms apart, one of them sent twice",
           scrolls.count == 2 && (scrolls.first?["n"] as? Int) == 1 && (scrolls.last?["n"] as? Int) == 8
-            && abs(num(scrolls.last ?? [:], "dur") - 0.14) < 0.06,
-          "\(scrolls.map { "n=\($0["n"] ?? "-") dur=\($0["dur"] ?? "-")" })")
+            && abs(num(scrolls.last ?? [:], "dur") - sentSpan) < 0.002,
+          "\(scrolls.map { "n=\($0["n"] ?? "-") dur=\($0["dur"] ?? "-")" }), sent over \(String(format: "%.3f", sentSpan)) s")
+    let repeatedAt = downs.filter { abs(num($0, "x") - 900 * k) < 0.06 && abs(num($0, "y") - 700 * ky) < 0.06 }
+    check("a press whose down line arrives twice is one down",
+          repeatedAt.count == 1, "\(repeatedAt.count) downs at (900, 700) points")
     let summary = t.stderr.split(separator: "\n").first { $0.contains("recorder: events:") } ?? "none"
-    check("the recorder names what it wrote, and the line it couldn't read",
-          summary.contains("5 downs") && summary.contains("1 unreadable") && !summary.contains("MISMATCH"), String(summary))
+    check("the recorder names what it wrote, the line it couldn't read, and the repeats it dropped",
+          summary.contains("6 downs") && summary.contains("1 unreadable") && summary.contains("2 repeated input lines dropped")
+            && !summary.contains("MISMATCH"), String(summary))
 }
 
 func eventsLifecycle() throws {

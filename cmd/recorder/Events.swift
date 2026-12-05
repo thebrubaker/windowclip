@@ -75,6 +75,9 @@ final class EventLog {
     private var scrolls: [(t: Double, x: Double, y: Double, inside: Bool)] = []
     private var lags: [Double] = []
     private var unreadable = 0
+    /// The timestamp field of the last line kept per `down <button>`, `up <button>` and `scroll`.
+    private var lastStamp: [String: Substring] = [:]
+    private var repeated = 0
 
     init(geometry: PointerGeometry, displayID: CGDirectDisplayID, pointer: @escaping () -> CGPoint?) {
         self.geometry = geometry
@@ -151,6 +154,12 @@ final class EventLog {
         let p = CGPoint(x: px, y: py)
         let v = geometry.video(p)
         let inside = geometry.bounds.contains(p)
+        let key = f.count >= 5 ? "\(f[0]) \(f[4])" : String(f[0])
+        if lastStamp[key] == f[1] {
+            repeated += 1
+            return
+        }
+        lastStamp[key] = f[1]
         switch (f[0], f.count) {
         case ("down", 6):
             buttons.append((t, true, v.x, v.y, String(f[4]), Int(f[5]) ?? 1, inside, p))
@@ -241,6 +250,7 @@ final class EventLog {
         summary = "\(kept.count) moves, \(clicks) downs, \(bursts) scroll bursts; \(lag)"
             + (clockOff ? " (CLOCK MISMATCH: input times are not on the host clock)" : "")
             + (unreadable > 0 ? "; \(unreadable) unreadable input lines" : "")
+            + (repeated > 0 ? "; \(repeated) repeated input lines dropped" : "")
         return out
     }
 
