@@ -540,7 +540,6 @@ final class SessionController {
         recorder.go()
         phase = .recording
         pill.update(.recording(elapsed: 0))
-        if request.quick { effects.play(.started) }
         startTimer(interval: 0.5) { [weak self] in self?.tickElapsed() }
         // The caller has been holding since `start` — the countdown survived and
         // capture is live, so the clock it starts now is one we can honour.
@@ -623,8 +622,9 @@ final class SessionController {
         }
     }
 
-    /// The after-stop step of a saved quick take: one clipboard write, one sound.
-    /// A new take may start meanwhile; then only the clipboard and sound happen.
+    /// The after-stop step of a saved quick take: one clipboard write, and a beep
+    /// only when the command failed. A new take may start meanwhile; then only
+    /// the clipboard and the beep happen.
     private func finishQuick(take: Int, output: URL, duration: TimeInterval, command: String?) {
         if command != nil, ownsPill(take) {
             pill.update(.finishing(url: output, duration: duration, status: "Transcribing…", done: false))
@@ -643,7 +643,7 @@ final class SessionController {
             }
             RecentRecordings.shared.record(output)
             self.effects.copy(outcome.text)
-            self.effects.play(outcome.ok ? .ready : .failed)
+            if !outcome.ok { self.effects.play(.failed) }
             Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
             guard self.ownsPill(take) else { return }
             self.pill.update(.finishing(url: output, duration: duration,

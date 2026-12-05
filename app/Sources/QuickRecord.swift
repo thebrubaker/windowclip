@@ -116,7 +116,7 @@ func recordingURL(in folder: URL, prefix: String, now: Date) -> URL {
 /// so a probe or harness never writes the user's clipboard or plays a sound;
 /// the app installs the real ones at launch.
 struct SessionEffects {
-    enum Sound { case started, ready, failed }
+    enum Sound { case failed }
     var copy: (String) -> Void = { _ in }
     var play: (Sound) -> Void = { _ in }
     /// Moves a cancelled take to the Trash. Inert by default: a file is never
@@ -130,8 +130,6 @@ struct SessionEffects {
         },
         play: { sound in
             switch sound {
-            case .started: NSSound(named: "Tink")?.play()
-            case .ready: NSSound(named: "Pop")?.play()
             case .failed: NSSound.beep()
             }
         },

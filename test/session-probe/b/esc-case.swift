@@ -26,7 +26,7 @@ import Foundation
     s.escape(); pump(1.5)
     let cancelled = takes().subtracting(before)
     check("double Esc while recording: saved, then trashed; no clipboard, no sound, no recents, Esc released",
-          cancelled.count == 1 && trashed == Array(cancelled) && sink.copies.isEmpty && sink.sounds == ["started"]
+          cancelled.count == 1 && trashed == Array(cancelled) && sink.copies.isEmpty && sink.sounds.isEmpty
             && RecentRecordings.shared.saved.count == recents0 && s.phase == .idle && !keys.held.contains(.escape),
           "new=\(cancelled.count) trashed=\(trashed.count) copies=\(sink.copies.count) sounds=\(sink.sounds) "
             + "recents+\(RecentRecordings.shared.saved.count - recents0) phase=\(s.describe(s.phase)) esc=\(keys.held.contains(.escape))")

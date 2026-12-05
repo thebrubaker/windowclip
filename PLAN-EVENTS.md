@@ -156,3 +156,26 @@ pathspec commits; nothing pushed or installed; runs past ~6 min go back to the l
   set `--shortcut cmd+;` with VoiceInk moved off ⌘; first, relaunch, check the log says `registered cmd+;`
   and a press starts a take. VoiceInk's head-insert session event tap can swallow ⌘; while our registration
   still succeeds.
+
+## Stage 4: a repeated press, and no quick-take sounds (2026-12-05)
+- Joel's first take on the installed build had its first press twice: two byte-identical `down` records,
+  "6 downs" for 5 presses. The unified log shows WindowServer handled one button-down; the app had one
+  forwarder (one `recorder warming` line, take 1 of its process), and the recorder's stdin splitter was
+  checked against 20,001 random chunkings with no repeats. So the global monitor wrote one press twice,
+  and the recorder kept both. Why AppKit delivered it twice is not known: 9 presses into fresh windowless
+  monitor processes (3 of them first clicks) never repeated. The pill on screen, an app idle 93 min and a
+  live capture were all absent from that probe.
+- Fix, in the recorder only: `EventLog.ingest` drops a line whose timestamp field equals the last kept one
+  for its `down <button>`, `up <button>` or `scroll`, and the summary says `N repeated input lines dropped`.
+  Two real presses never share a microsecond timestamp. Not keyed on "button already down": an up that went
+  to our own pill is never seen, so that rule would drop the next real press.
+- Proof: the recorder suite sends one press whose down line arrives twice and one scroll line twice. On the
+  old recorder: 3 FAIL (2 downs at the press, a burst of 9, "7 downs"). Mutant `if lastStamp[key] == f[1] {`
+  → `if false {` bites. The scroll-burst duration check now compares against the stamps actually sent: the
+  fixed 0.14 ± 0.06 s sat at its edge (0.186–0.202 s measured).
+- Not done, kept for next time: a debug option that writes the raw stdin lines beside the sidecar, so the
+  next repeat shows when each copy arrived; and a second guard in `EventForwarder` on the mouse event
+  number (unique per press, shared by its down and up), which the session probe can't yet reach.
+- Sounds (Joel: "turn off the sound effect now that we have a good visual"): no Tink at start, no Pop when
+  the clipboard is ready. `SessionEffects.Sound` has only `.failed`: a failed after-stop command beeps, and
+  every `NSSound.beep()` in `SessionController` stays. Session probes now expect no sound on a good take.

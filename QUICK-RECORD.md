@@ -76,6 +76,8 @@ Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘�
 - Settings: JSON file + CLI setter. Quick record ships OFF by default.
 - Joel's config: folder `~/Scratch/feedback-video/recordings/`, prefix `feedback-`, command `feedbacknotes transcript` (being built in ~/Code/video by its owner; don't edit it).
 - Start sound when capture actually begins. One sound when the clipboard is ready. No cancel on quick takes.
+  Superseded 2026-12-05 (Joel: "turn off the sound effect now that we have a good visual"): no start or ready
+  sound, the pill shows both; a failed after-stop command still beeps, as do the session's errors.
 - VoiceInk stores ⌘⇧; for its disabled Rewrite mode: leave it; tested at Joel's test drive.
 - Joel's approvals for stage 3 (typed in the lead's session): short test takes of his whole screen + mic through the app's own control path (no real keypresses), files to ~/Scratch, deleted once checked; install over /Applications/Windowclip.app with the old app kept as a backup, relaunch, one ordinary take afterwards. Restarting is OK.
 
@@ -92,9 +94,9 @@ Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘�
   WINDOWCLIP_DURATION; 300 s timeout → SIGTERM to its own pid; stdout copied as printed; fallback = path + reason line).
 - `SessionController.quickToggle()`: idle/saved/picking → quick take; countdown → cancel; recording → stop.
   `SessionRequest.quick` + `afterStopCommand` (read when the take starts). Quick path in `beginCountdown`: pill
-  `.starting`, prepare, `beginRecording()` at once (go-before-armed path). Start sound at `startTake`.
+  `.starting`, prepare, `beginRecording()` at once (go-before-armed path). No start sound (2026-12-05).
   `recorderExited` reads quick/command before `clearRequest()`, then `finishQuick`: pill `.finishing(…Transcribing…)`,
-  runner, ONE `effects.copy`, ONE sound, pill "Copied"/"Copied path only" only if the take still owns the pill.
+  runner, ONE `effects.copy`, a beep only on failure, pill "Copied"/"Copied path only" only if the take still owns the pill.
   `TakePlan.Origin.quick` → log says `output=… (from: quick)`. state.json: `request.quick`, `quickRecord`, `afterStopRunning`.
 - `HotkeyManager.Binding.quick` (⌘⇧;, kVK_ANSI_Semicolon), registered at launch only if enabled and the identity
   registers hotkeys. `DevCommands` `quick` (dev only). Prod socket answers `quick` ONLY when launched with

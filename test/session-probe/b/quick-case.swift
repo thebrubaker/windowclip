@@ -17,7 +17,7 @@ import Foundation
     let stillWaiting = s.phase
     pump(0.9)
     check("quick take waits for capture to arm, then records", waiting == .countdown && stillWaiting == .countdown
-            && s.phase == .recording && sink.sounds == ["started"],
+            && s.phase == .recording && sink.sounds.isEmpty,
           "at press=\(s.describe(waiting)) 0.3s=\(s.describe(stillWaiting)) 1.2s=\(s.describe(s.phase)) sounds=\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(2.0)
@@ -27,7 +27,7 @@ import Foundation
     check("quick take saved under its prefix", made.count == 1 && body.hasPrefix("take"), "\(made) = \(body.trimmingCharacters(in: .newlines))")
     check("quick take's recorder gets RECORDER_MAX_SIDE=1920", body.contains("max=1920"), body.trimmingCharacters(in: .newlines))
     check("clipboard names the saved file, once", sink.copies.count == 1
-            && sink.copies.first?.hasPrefix("Video feedback: \(file) (") == true && sink.sounds == ["started", "ready"],
+            && sink.copies.first?.hasPrefix("Video feedback: \(file) (") == true && sink.sounds.isEmpty,
           "\(sink.copies.map { $0.debugDescription }) sounds=\(sink.sounds)")
     pump(4.7)
 

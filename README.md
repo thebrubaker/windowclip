@@ -230,8 +230,8 @@ it: stop with the pill's **Stop** or `⌥⌘R`, which also cancels the countdown
 #### Quick record (`⌘⇧;`, off by default)
 
 For talking over your screen: `⌘⇧;` records the whole display under the pointer
-at once, with no picker and no countdown, cursor and microphone included. A
-sound plays when capture is live (about half a second after the press). `⌘⇧;`
+at once, with no picker and no countdown, cursor and microphone included. The
+pill shows when capture is live (about half a second after the press). `⌘⇧;`
 again (or `⌥⌘R`, or the pill's Stop) stops it, and the clipboard gets the file's
 path. There is no cancel. Turn it on, and choose where takes land:
 
@@ -242,9 +242,9 @@ windowclip quick --on --folder ~/Movies/Talkovers --prefix talkover-
 Add `--command <cmd>` to run `<cmd> <video path>` after each quick take is saved,
 through your login shell (`$SHELL -l -c`, so it sees your terminal's PATH), and
 copy what it prints instead of the path. The pill says **Transcribing…** while it
-runs, then **Copied**, with one sound; the clipboard is written once. If the
-command fails, times out (5 min) or prints nothing, the clipboard gets the path
-plus one line saying why. `windowclip quick` prints the settings; the app reads
+runs, then **Copied**; the clipboard is written once. If the command fails,
+times out (5 min) or prints nothing, the clipboard gets the path plus one line
+saying why, and the Mac beeps. Quick takes make no other sound. `windowclip quick` prints the settings; the app reads
 them at launch (`quick-record.json` in its support folder), so restart it after
 turning quick record on or off. Takes from `⌥⌘R`, the CLI and agents never run
 the command.

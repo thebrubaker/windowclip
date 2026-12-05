@@ -36,13 +36,13 @@ import Foundation
             && pill.shownEscapeHints.last == false,
           "target=\(Recorder.targets.last ?? "-") output=\(take.output) bg=\(take.background)")
     check("quick take asks for the smaller size", Recorder.maxSides.last == .some(1920), "\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
-    check("start sound once capture is live", sink.sounds == ["started"], "\(sink.sounds)")
+    check("no sound when capture goes live: the pill shows it", sink.sounds.isEmpty, "\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(1.5)
     let expected = "Video feedback: \(take.output) (3.00 s)\n[00:00-00:02] hello there"
     check("clipboard gets the command's output once, trailing newlines trimmed", sink.copies == [expected],
           sink.copies.map { $0.debugDescription }.joined(separator: " | "))
-    check("one ready sound", sink.sounds == ["started", "ready"], "\(sink.sounds)")
+    check("no sound when the clipboard is ready", sink.sounds.isEmpty, "\(sink.sounds)")
     check("pill: transcribing, then copied", pill.states.suffix(2) == ["finishing:Transcribing…", "done:Copied"],
           "\(pill.states.suffix(4))")
     pump(4.7)
@@ -51,7 +51,7 @@ import Foundation
     let after = Recorder.prepares.last!
     check("hotkey take after a quick take is a plain one",
           Recorder.targets.last == "\(w.id)" && after.output == Recorder.defaultPath && after.background == "/bg/1B.png"
-            && pill.shownEscapeHints.last == true && sink.copies.count == 1 && sink.sounds.count == 2
+            && pill.shownEscapeHints.last == true && sink.copies.count == 1 && sink.sounds.isEmpty
             && Recorder.maxSides.last == .some(nil),
           "target=\(Recorder.targets.last ?? "-") output=\(after.output) bg=\(after.background) copies=\(sink.copies.count)"
             + " maxSide=\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
@@ -63,7 +63,7 @@ import Foundation
         pump(1.5)
         let output = Recorder.prepares.last!.output
         let copy = sink.copies.count == copies + 1 ? sink.copies.last : nil
-        let sound = sink.sounds.count == sounds + 2 ? sink.sounds.last : nil
+        let sound = sink.sounds.count > sounds ? sink.sounds[sounds...].joined(separator: ",") : nil
         pump(4.7)
         return (output, copy, sound)
     }
@@ -78,7 +78,7 @@ import Foundation
           "\(silent.copy.debugDescription) sound=\(silent.sound ?? "-")")
 
     let plain = quickTake("plain", nil)
-    check("no command: the path", plain.copy == plain.output && plain.sound == "ready",
+    check("no command: the path", plain.copy == plain.output && plain.sound == nil,
           "\(plain.copy.debugDescription) sound=\(plain.sound ?? "-")")
 
     let viaToggle = quickTake("toggle", standInCommand(scratch), stopWith: { s.toggle() })
