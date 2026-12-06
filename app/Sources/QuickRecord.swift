@@ -201,6 +201,51 @@ final class AfterStopRunner {
         var text: String
         var ok: Bool
         var detail: String
+        /// What the command wrote to `WINDOWCLIP_RESULT`, if anything.
+        var report = Report()
+        /// Where the command already delivered the text, honoured only when it worked.
+        var deliveredTo: String? { ok ? report.deliveredTo : nil }
+    }
+
+    /// The command may write one JSON object to the file named by `WINDOWCLIP_RESULT`:
+    /// `{"delivered": "<where>"}` when it delivered the text itself, so it must not be
+    /// pasted, and `{"note": "<line>"}` for the log. Anything else leaves the take as it was.
+    struct Report: Equatable {
+        var deliveredTo: String?
+        var note: String?
+        var problem: String?
+
+        static let labelLimit = 60
+        static let noteLimit = 300
+
+        static func parse(_ data: Data) -> Report {
+            if String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Report() }
+            guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                return Report(problem: "WINDOWCLIP_RESULT is not a JSON object; ignored")
+            }
+            var report = Report(note: oneLine(json["note"], limit: noteLimit))
+            switch json["delivered"] {
+            case nil, is NSNull: break
+            case let label as String:
+                report.deliveredTo = oneLine(label, limit: labelLimit)
+                if report.deliveredTo == nil { report.problem = "WINDOWCLIP_RESULT's \"delivered\" is blank; ignored" }
+            default:
+                report.problem = "WINDOWCLIP_RESULT's \"delivered\" is not text; ignored"
+            }
+            return report
+        }
+
+        static func oneLine(_ value: Any?, limit: Int) -> String? {
+            guard let text = value as? String else { return nil }
+            let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            guard !flat.isEmpty else { return nil }
+            return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
+        }
+
+        var logLine: String? {
+            let parts = [deliveredTo.map { "says it delivered the text to \($0)" }, note.map { "note: \($0)" }, problem].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: "; ")
+        }
     }
 
     var timeout: TimeInterval = 300
@@ -227,6 +272,8 @@ final class AfterStopRunner {
         var env = ProcessInfo.processInfo.environment
         env["WINDOWCLIP_VIDEO"] = video.path
         env["WINDOWCLIP_DURATION"] = String(format: "%.2f", duration)
+        let resultFile = Self.makeResultFile()
+        if let resultFile { env["WINDOWCLIP_RESULT"] = resultFile.path }
         task.environment = env
         task.standardInput = FileHandle.nullDevice
         let stdout = Pipe()
@@ -245,6 +292,7 @@ final class AfterStopRunner {
             try task.run()
         } catch {
             stderr.fileHandleForReading.readabilityHandler = nil
+            _ = Self.takeReport(resultFile)
             return completion(Self.fallback(video, reason: "could not start \(shell): \(error.localizedDescription)"))
         }
         running = task
@@ -271,7 +319,8 @@ final class AfterStopRunner {
                 let seconds = String(format: "%.1f", -started.timeIntervalSinceNow)
                 let text = String(decoding: out, as: UTF8.self)
                 let lastErr = errTail.lastLine()
-                let outcome: Outcome
+                let report = Self.takeReport(resultFile)
+                var outcome: Outcome
                 if timedOut {
                     outcome = Self.fallback(video, reason: "after-stop command timed out after \(Int(limit)) s")
                 } else if status != 0 {
@@ -282,7 +331,9 @@ final class AfterStopRunner {
                     let copied = Self.trimmingTrailingNewlines(text)
                     outcome = Outcome(text: copied, ok: true, detail: "copied \(copied.utf8.count) bytes")
                 }
-                Log.write("quick", "after-stop: pid \(pid) exit \(status) in \(seconds) s; \(outcome.detail)")
+                outcome.report = report
+                Log.write("quick", "after-stop: pid \(pid) exit \(status) in \(seconds) s; \(outcome.detail)"
+                    + (report.logLine.map { "; \($0)" } ?? ""))
                 completion(outcome)
             }
         }
@@ -299,6 +350,22 @@ final class AfterStopRunner {
         var trimmed = Substring(text)
         while let last = trimmed.last, last.isNewline { trimmed = trimmed.dropLast() }
         return String(trimmed)
+    }
+
+    /// An empty file only the command and this app know about, made fresh for each run.
+    static func makeResultFile() -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(AppIdentity.current.slug)-after-stop-\(UUID().uuidString).json")
+        return FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) ? url : nil
+    }
+
+    /// Reads what the command left in its result file, then removes the file this app made.
+    static func takeReport(_ url: URL?) -> Report {
+        guard let url else { return Report() }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let data = try? Data(contentsOf: url) else { return Report() }
+        guard data.count <= 64 * 1024 else { return Report(problem: "WINDOWCLIP_RESULT is over 64 KB; ignored") }
+        return Report.parse(data)
     }
 
     static func fallback(_ video: URL, reason: String) -> Outcome {

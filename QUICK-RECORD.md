@@ -117,6 +117,18 @@ Sending video feedback should cost no more than dictating: ⌘⇧; starts, ⌘�
 trailing newline would run the line in a plain shell).
 A grandchild that keeps stdout open past the timeout would hold the reader; SIGTERM goes only to the pid we spawned.
 
+**Delivered elsewhere (2026-12-05).** Each run also gets `WINDOWCLIP_RESULT`, the path of an empty 0600 file the app
+makes in its temp folder and removes after the command exits. The command may write one JSON object there:
+`{"delivered": "<name>"}` says it already delivered the text itself, so the app copies stdout as usual but never
+pastes (log: `not pasted: the after-stop command delivered it to <name>`; no Accessibility ask; pill
+`Sent to <name>`, or plain `Sent` for a name over 12 characters; the copy-editor's wording). Honoured only with exit
+0 and non-empty stdout; a failed command still falls back and beeps, and the log keeps its claim. `{"note": "…"}`
+goes to the log on the `after-stop: … exit` line and changes nothing. Empty, unreadable or over 64 KB: today's
+behaviour, the problem logged. The variable doubles as a handshake: a command can tell it runs under an app that
+won't paste a delivered take. The name is a short noun ("Assistant"), shown as sent, never cased by the app. A
+double-Esc after delivery still trashes the take and logs `cancelled after the after-stop command delivered it`.
+Probe: `a/paste-case.swift` (`reportingCommand` in `quick-support.swift`); `test/paste-suite` has the rule's row.
+
 ## Stage 3 plan: prove a quick take on the prod build with no keypress
 1. Build Developer ID prod on the mini: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./app/build.sh`
    (identity now present on the mini; signing may prompt). Check plist sha, recorder minos.

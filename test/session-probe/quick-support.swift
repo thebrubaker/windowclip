@@ -56,3 +56,22 @@ func standInCommand(_ scratch: String) -> String {
     s.quickSettings = { QuickRecordSettings(enabled: true, folder: folder, prefix: "feedback-", command: command()) }
     return sink
 }
+
+/// Stands in for a command that delivers the text somewhere itself: writes `report`
+/// to `$WINDOWCLIP_RESULT`, notes that file's path in `<scratch>/result-path`, prints a
+/// line, and exits `status`.
+func reportingCommand(_ scratch: String, report: String, status: Int = 0) -> String {
+    let path = "\(scratch)/after-stop-reporter-\(abs(report.hashValue))-\(status)"
+    try? report.write(toFile: "\(path).json", atomically: true, encoding: .utf8)
+    let script = """
+        #!/bin/sh
+        printf '%s' "$WINDOWCLIP_RESULT" > '\(scratch)/result-path'
+        [ -n "$WINDOWCLIP_RESULT" ] && cat '\(path).json' > "$WINDOWCLIP_RESULT"
+        printf 'Screen recording, delivered elsewhere\\n\\nhello there\\n'
+        exit \(status)
+
+        """
+    try? script.write(toFile: path, atomically: true, encoding: .utf8)
+    chmod(path, 0o755)
+    return path
+}

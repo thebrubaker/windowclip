@@ -78,6 +78,55 @@ func logLines() -> [String] {
     check("a copy that never pastes (the dev identity): no paste", did == ["copy"], "\(did)")
     s.effects.pasteRefusal = nil
 
+    // A command that delivered the text itself (WINDOWCLIP_RESULT): copied, never pasted.
+    sink.copies.removeAll()
+    sink.asked = false
+    command = reportingCommand(scratch, report: #"{"delivered": "Probe Target"}"#)
+    did = take()
+    let resultPath = (try? String(contentsOfFile: "\(scratch)/result-path", encoding: .utf8)) ?? ""
+    check("delivered elsewhere: copied, no paste, no sound, no Accessibility ask", did == ["copy"] && !sink.asked
+            && pill.states.last == "done:Sent to Probe Target", "\(did) pill=\(pill.states.suffix(1))")
+    check("delivered elsewhere: the clipboard has what it printed", sink.copies.last == "Screen recording, delivered elsewhere\n\nhello there",
+          "\(sink.copies.last.debugDescription)")
+    check("delivered elsewhere: the log says where",
+          logLines().last { $0.contains("not pasted") }?.contains("the after-stop command delivered it to Probe Target") == true, "")
+    check("the result file was the app's own, and is gone after", !resultPath.isEmpty && !FileManager.default.fileExists(atPath: resultPath),
+          resultPath)
+    sink.asked = true
+
+    command = reportingCommand(scratch, report: #"{"note": "route failed: no live target"}"#)
+    did = take()
+    check("a note only: pasted as usual, the note in the log", did == ["copy", "paste"]
+            && logLines().contains { $0.contains("note: route failed: no live target") }, "\(did)")
+
+    command = reportingCommand(scratch, report: "delivered to somewhere")
+    did = take()
+    check("an unreadable result: pasted as usual, and the log says so", did == ["copy", "paste"]
+            && logLines().contains { $0.contains("WINDOWCLIP_RESULT is not a JSON object") }, "\(did)")
+
+    command = reportingCommand(scratch, report: #"{"delivered": "  "}"#)
+    did = take()
+    check("a blank \"delivered\": pasted as usual", did == ["copy", "paste"], "\(did)")
+
+    command = reportingCommand(scratch, report: #"{"delivered": "Probe Target"}"#, status: 3)
+    did = take()
+    check("delivered but the command failed: the path copied, a beep, no paste, and the claim logged",
+          did == ["copy", "sound:failed"] && logLines().contains { $0.contains("exit 3") && $0.contains("says it delivered the text to Probe Target") },
+          "\(did)")
+    command = standInCommand(scratch)
+
+    func parsed(_ text: String) -> AfterStopRunner.Report { AfterStopRunner.Report.parse(Data(text.utf8)) }
+    let long = parsed(#"{"delivered": "\#(String(repeating: "x", count: 200))\nsecond line"}"#).deliveredTo ?? ""
+    check("result parsing: empty is nothing; a number is refused; a label is one line of at most 60",
+          parsed("") == AfterStopRunner.Report() && parsed(" \n") == AfterStopRunner.Report()
+            && parsed(#"{"delivered": 7}"#).deliveredTo == nil && parsed(#"{"delivered": 7}"#).problem != nil
+            && parsed(#"{"delivered": "A\nB"}"#).deliveredTo == "A B" && long.count == 60 && !long.contains("\n"),
+          "long=\(long.count)")
+
+    check("the pill names a short label and leaves out a long one",
+          SessionController.deliveredStatus("Assistant") == "Sent to Assistant"
+            && SessionController.deliveredStatus("A much longer destination") == "Sent", "")
+
     let before = sink.order.count
     hotkeyTake(s, w)
     check("an ordinary take after them: no clipboard, no paste", sink.order.count == before, "\(sink.order[before...])")

@@ -627,8 +627,9 @@ final class SessionController {
     }
 
     /// The after-stop step of a saved quick take: one clipboard write, a beep
-    /// only when the command failed, then ⌘V when the take wants it and may. A new
-    /// take may start meanwhile; then only the clipboard and the beep happen.
+    /// only when the command failed, then ⌘V when the take wants it and may and the
+    /// command didn't deliver the text itself. A new take may start meanwhile; then
+    /// only the clipboard and the beep happen.
     private func finishQuick(take: Int, output: URL, duration: TimeInterval, command: String?, paste: Bool) {
         if command != nil, ownsPill(take) {
             pill.update(.finishing(url: output, duration: duration, status: "Transcribing…", done: false))
@@ -639,6 +640,9 @@ final class SessionController {
             if self.finishingTake == take { self.finishingTake = nil }
             if self.cancelledTake == take {
                 self.cancelledTake = nil
+                if let elsewhere = outcome.deliveredTo {
+                    Log.write("quick", "take \(take): cancelled after the after-stop command delivered it to \(elsewhere)")
+                }
                 if self.ownsPill(take) {
                     self.pill.hide()
                     self.phase = .idle
@@ -649,10 +653,10 @@ final class SessionController {
             self.effects.copy(outcome.text)
             if !outcome.ok { self.effects.play(.failed) }
             Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
-            let copied = outcome.ok ? "Copied" : "Copied path only"
+            let copied = outcome.deliveredTo.map(Self.deliveredStatus) ?? (outcome.ok ? "Copied" : "Copied path only")
             switch pasteDecision(wanted: paste, refusal: self.effects.pasteRefusal, outcomeOK: outcome.ok,
                                  newerTake: self.takeNumber != take, selfFrontmost: self.effects.frontmostIsSelf(),
-                                 access: self.effects.canPaste()) {
+                                 access: self.effects.canPaste(), deliveredTo: outcome.deliveredTo) {
             case .paste:
                 return self.effects.paste { [weak self] target in
                     guard let self else { return }
@@ -673,6 +677,11 @@ final class SessionController {
             }
             self.showQuickDone(take: take, output: output, duration: duration, status: copied)
         }
+    }
+
+    /// The pill is narrow: a label longer than a short name is left out, never cut.
+    static func deliveredStatus(_ label: String) -> String {
+        label.count <= 12 ? "Sent to \(label)" : "Sent"
     }
 
     private func showQuickDone(take: Int, output: URL, duration: TimeInterval, status: String) {

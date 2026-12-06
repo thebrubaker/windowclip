@@ -32,6 +32,9 @@ MainActor.assumeIsolated {
     }
     let rows: [(String, PasteDecision, PasteDecision)] = [
         ("everything in place", d(), .paste),
+        ("delivered elsewhere by the command", pasteDecision(wanted: false, refusal: "x", outcomeOK: true, newerTake: true,
+                                                             selfFrontmost: true, access: false, deliveredTo: "Probe Target"),
+         .skip("the after-stop command delivered it to Probe Target")),
         ("no Accessibility", d(access: false), .needsAccess),
         ("off in the file", d(wanted: false, access: false), .skip("auto-paste is off in quick-record.json")),
         ("a copy that never pastes", d(refusal: "x never pastes", access: false), .skip("x never pastes")),

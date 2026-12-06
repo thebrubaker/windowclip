@@ -269,6 +269,12 @@ pane. `windowclip quick --no-paste` (`"paste": false`) turns it off from the nex
 take. The log says for every quick take whether it pasted and why not, and
 `windowclip doctor` reports `autoPaste`.
 
+A command that delivers the text somewhere itself can say so, and then the take
+is copied but not pasted. Each run gets `WINDOWCLIP_RESULT`, the path of an empty
+file; writing `{"delivered": "Assistant"}` there (with exit 0) makes the pill say
+**Sent to Assistant** and skips the paste. `{"note": "…"}` adds a line to the log.
+Keep the name short: over 12 characters the pill just says **Sent**.
+
 Quick takes are for reading, not for showing, so they are smaller than other
 screen takes: the longer side is at most 1920 pixels (a 4K screen laid out at
 1920×1080 points records at 1920×1080), asked of ScreenCaptureKit at that size,
