@@ -49,6 +49,8 @@ func mapping() {
     check("only prod grabs keys or the mic; only dev answers dev commands",
           AppIdentity.prod.registersHotkeys && AppIdentity.prod.recordsMicrophone && !AppIdentity.prod.answersDevCommands
           && !AppIdentity.dev.registersHotkeys && !AppIdentity.dev.recordsMicrophone && AppIdentity.dev.answersDevCommands, "")
+    check("only prod pastes: the dev copy runs where the keyboard is someone else's",
+          AppIdentity.prod.pastes && !AppIdentity.dev.pastes, "")
 }
 
 @MainActor func socketRefusal(_ scratch: String) {

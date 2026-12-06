@@ -21,6 +21,9 @@ struct QuickRecordSettings: Equatable {
     /// Write `<stem>.events.jsonl` beside each quick take: the cursor path, clicks and scrolls,
     /// never keys. On unless the file says `"events": false`.
     var events = true
+    /// Paste the text into the app in front once it's on the clipboard (needs
+    /// Accessibility). On unless the file says `"paste": false`.
+    var paste = true
     /// The hotkey that starts and stops a quick take. Read at launch only.
     var shortcut = QuickShortcut.standard
     /// Why the file's `"shortcut"` was not used, when it wasn't.
@@ -52,6 +55,7 @@ struct QuickRecordSettings: Equatable {
         }
         settings.maxSide = maxSide(json["maxSide"])
         settings.events = json["events"] as? Bool ?? true
+        settings.paste = json["paste"] as? Bool ?? true
         switch json["shortcut"] {
         case nil, is NSNull: break
         case let text as String:
@@ -92,6 +96,7 @@ struct QuickRecordSettings: Equatable {
         p["command"] = command ?? NSNull()
         p["maxSide"] = maxSide ?? NSNull()
         p["events"] = events
+        p["paste"] = paste
         p["shortcut"] = shortcut.text
         if let shortcutProblem { p["shortcutProblem"] = shortcutProblem }
         return p
@@ -134,8 +139,8 @@ func recordingURL(in folder: URL, prefix: String, now: Date) -> URL {
 }
 
 /// What a session does to the world outside its pill. The defaults do nothing,
-/// so a probe or harness never writes the user's clipboard or plays a sound;
-/// the app installs the real ones at launch.
+/// so a probe or harness never writes the user's clipboard, plays a sound, posts
+/// a keystroke or raises a prompt; the app installs the real ones at launch.
 struct SessionEffects {
     enum Sound { case failed }
     var copy: (String) -> Void = { _ in }
@@ -143,8 +148,34 @@ struct SessionEffects {
     /// Moves a cancelled take to the Trash. Inert by default: a file is never
     /// moved unless the app installed `.live`.
     var trash: (URL) throws -> URL? = { _ in nil }
+    /// Whether macOS lets this app post ⌘V. A read; never prompts.
+    var canPaste: () -> Bool = { false }
+    /// Posts ⌘V to the app in front; calls back with that app, or nil when nothing was posted.
+    var paste: (@escaping (String?) -> Void) -> Void = { done in done(nil) }
+    /// macOS's Accessibility prompt, and the flag that it was raised once already.
+    var askToPaste: () -> Void = {}
+    var askedToPaste: () -> Bool = { true }
+    var markAskedToPaste: () -> Void = {}
+    var frontmostIsSelf: () -> Bool = { false }
+    /// Set for a copy that never pastes, with the reason the log gives.
+    var pasteRefusal: String?
 
-    @MainActor static let live = SessionEffects(
+    @MainActor static func live(pastes: Bool) -> SessionEffects {
+        var effects = SessionEffects.basic
+        guard pastes else {
+            effects.pasteRefusal = "\(AppIdentity.current.name) never pastes"
+            return effects
+        }
+        effects.canPaste = { AutoPaste.hasAccess }
+        effects.paste = { done in AutoPaste.post(done: done) }
+        effects.askToPaste = { AutoPaste.askForAccess() }
+        effects.askedToPaste = { AutoPaste.asked }
+        effects.markAskedToPaste = { AutoPaste.markAsked() }
+        effects.frontmostIsSelf = { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }
+        return effects
+    }
+
+    @MainActor private static let basic = SessionEffects(
         copy: { text in
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)

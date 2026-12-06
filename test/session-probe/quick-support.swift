@@ -1,13 +1,24 @@
 import Foundation
 
 /// What a quick take did to the outside world, captured instead of the user's
-/// clipboard and speakers.
+/// clipboard and speakers. `order` is copies, sounds, pastes and asks as they happened.
 @MainActor final class QuickSink {
     var copies: [String] = []
     var sounds: [String] = []
+    var order: [String] = []
+    var access = false
+    var asked = true
+    var front = false
     var effects: SessionEffects {
-        SessionEffects(copy: { [weak self] in self?.copies.append($0) },
-                       play: { [weak self] in self?.sounds.append("\($0)") })
+        var e = SessionEffects(copy: { [weak self] in self?.copies.append($0); self?.order.append("copy") },
+                               play: { [weak self] in self?.sounds.append("\($0)"); self?.order.append("sound:\($0)") })
+        e.canPaste = { [weak self] in self?.access ?? false }
+        e.paste = { [weak self] done in self?.order.append("paste"); done("com.probe.front") }
+        e.askToPaste = { [weak self] in self?.order.append("ask") }
+        e.askedToPaste = { [weak self] in self?.asked ?? true }
+        e.markAskedToPaste = { [weak self] in self?.asked = true }
+        e.frontmostIsSelf = { [weak self] in self?.front ?? false }
+        return e
     }
 }
 

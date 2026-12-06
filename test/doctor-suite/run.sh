@@ -131,5 +131,31 @@ if grep -q homeOverride "$TREE/app/Sources/QuickRecord.swift" 2>/dev/null; then
   rm -f "$F/quick-record.json"
 fi
 
+# Auto-paste: whether it's on, and the grant as the running app saw it or as TCC.db has it.
+# Never this process's own answer: run from a shell, that is the terminal's grant.
+if [[ -f "$TREE/app/Sources/AutoPaste.swift" ]]; then
+  printf '{"enabled":true}' > "$F/quick-record.json"
+  r="$(doctor)"; c="$(cli --files --root "$F" --app "$WORK/Old.app")"
+  verdict "files: the dev id has no Accessibility row, so on but not granted, and the summary says so" \
+    "$(jq -c .autoPaste <<<"$r") | $(jq -c .autoPaste <<<"$c")" \
+    test "$(jq -r '.autoPaste | "\(.on),\(.accessibility),\(.from)"' <<<"$r")|$(jq -r '.autoPaste | "\(.on),\(.accessibility),\(.from)"' <<<"$c")|$(jq -r .summary <<<"$r$c" | grep -c 'copied, not pasted')" \
+      == "true,not granted,TCC.db|true,not granted,TCC.db|2"
+  "$WORK/$("$TREE/app/identity.sh" get dev executable)" 30 & fake=$!
+  sleep 0.3
+  printf '{"pid":%s,"written":"x","permissions":{"accessibility":true},"session":{"phase":"idle","take":1,"next":{}}}' "$fake" > "$F/state.json"
+  r="$(doctor)"
+  verdict "live: the running app's own answer" "$(jq -c .autoPaste <<<"$r")" \
+    test "$(jq -r '.autoPaste | "\(.on),\(.accessibility),\(.from)"' <<<"$r")" == "true,granted,the running app"
+  kill "$fake"; wait "$fake" 2>/dev/null; fake=""; rm -f "$F/state.json"
+  q="$(qcli --no-paste)"
+  r="$(doctor)"
+  verdict "quick --no-paste: off in the file, --doctor and the CLI" "$(jq -c .autoPaste <<<"$r")" \
+    test "$(jq -r .paste "$F/quick-record.json")|$(jq -r .quickRecord.paste <<<"$r")|$(jq -r .autoPaste.on <<<"$r")|$(jq -r .quickRecord.paste <<<"$(cli --files --root "$F" --app "$WORK/Old.app")")|$(jq -r .summary <<<"$r" | grep -c 'not pasted')" \
+      == "false|false|false|false|0"
+  q="$(qcli --paste)"
+  verdict "quick --paste: back on" "" test "$(jq -r .paste "$F/quick-record.json")" == "true"
+  rm -f "$F/quick-record.json"
+fi
+
 echo "doctor suite: $([[ $fail == 0 ]] && echo "all pass" || echo failing)"
 exit $fail

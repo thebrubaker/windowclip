@@ -47,6 +47,11 @@ if [[ -f "$SRC/QuickRecord.swift" ]] && grep -q homeOverride "$SRC/QuickRecord.s
 else
   HOME_A=("$HERE/home-support-none.swift" "$HERE/a/home-case-none.swift"); HOME_B=("$HERE/home-support-none.swift" "$HERE/b/home-case-none.swift")
 fi
+if [[ -f "$SRC/AutoPaste.swift" ]]; then
+  PASTE_A=("$SRC/AutoPaste.swift" "$HERE/a/paste-case.swift"); PASTE_B=("$SRC/AutoPaste.swift")
+else
+  PASTE_A=("$HERE/a/paste-case-none.swift"); PASTE_B=()
+fi
 if [[ -f "$SRC/EventForwarder.swift" ]]; then
   EVENTS_B=("$SRC/EventForwarder.swift" "$HERE/b/events-case.swift")
 else
@@ -59,9 +64,9 @@ else
 fi
 
 swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "$HERE/a/main.swift" \
-  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" "${HOME_A[@]}" ${MIC[@]+"${MIC[@]}"} ${MIC_A[@]+"${MIC_A[@]}"} "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" "${HOME_A[@]}" "${PASTE_A[@]}" ${MIC[@]+"${MIC[@]}"} ${MIC_A[@]+"${MIC_A[@]}"} "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
 swiftc -swift-version 5 -o "$WORK/probe-b" "$HERE/stubs.swift" "${API[@]}" "$HERE/b/main.swift" \
-  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${HOME_B[@]}" ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${HOME_B[@]}" ${PASTE_B[@]+"${PASTE_B[@]}"} ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
 
 mkdir -p "$WORK/a" "$WORK/b/root/cmd/recorder"
 install -m 755 "$HERE/stand-in-recorder-$STANDIN.sh" "$WORK/b/root/cmd/recorder/recorder"
@@ -73,8 +78,9 @@ DEV_HOME="$HOME/$(/usr/bin/plutil -extract dev.name raw -o - "$TREE/app/identity
 
 echo "== tree: $TREE (recorder stand-in: $STANDIN)"
 status=0
-"$WORK/probe-a" "$WORK/a" -AppleLocale th_TH@calendar=buddhist || status=1
-WINDOWCLIP_ROOT="$WORK/b/root" "$WORK/probe-b" "$WORK/b" || status=1
+# SESSION_PROBE_ONLY=a or b runs one probe: a mutant whose cases live in one runs in half the time.
+if [[ ${SESSION_PROBE_ONLY:-a} == a ]]; then "$WORK/probe-a" "$WORK/a" -AppleLocale th_TH@calendar=buddhist || status=1; fi
+if [[ ${SESSION_PROBE_ONLY:-b} == b ]]; then WINDOWCLIP_ROOT="$WORK/b/root" "$WORK/probe-b" "$WORK/b" || status=1; fi
 if [[ $dev_home_before == 0 && -e "$DEV_HOME" ]]; then
   echo "  FAIL  the probes made $DEV_HOME in the real home"; status=1
 fi

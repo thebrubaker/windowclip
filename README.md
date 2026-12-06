@@ -68,8 +68,9 @@ macOS will also raise its **own** capture-consent dialog when a recording starts
 |---|---|---|---|
 | **Screen Recording** | Windowclip.app | ScreenCaptureKit needs this to capture window pixels | Recordings come out blank / black, no error |
 | **Microphone** | Windowclip.app | AVCaptureSession needs this for audio | Video has no audio track |
+| **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front | The text is copied but not pasted |
 
-That's the whole list for the normal path. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
+Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted; the setup window doesn't ask for it, and nothing else in the app needs it. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
 
 **`--headless` is the exception.** It bypasses the app and spawns the recorder inside your shell, so the grants it needs are the ones on *your terminal app* (Terminal, iTerm, cmux…) — Screen Recording and Microphone as above, plus **Accessibility** and **Input Monitoring** for the click/cursor track. Input Monitoring doesn't take effect until you restart the terminal. Consolidating onto the app is precisely what makes this table shorter for everyone else.
 
@@ -248,12 +249,25 @@ to the folder per day. Both apply from the next take.
 Add `--command <cmd>` to run `<cmd> <video path>` after each quick take is saved,
 through your login shell (`$SHELL -l -c`, so it sees your terminal's PATH), and
 copy what it prints instead of the path. The pill says **Transcribing…** while it
-runs, then **Copied**; the clipboard is written once. If the command fails,
+runs, then **Pasted** or **Copied**; the clipboard is written once. If the command fails,
 times out (5 min) or prints nothing, the clipboard gets the path plus one line
 saying why, and the Mac beeps. Quick takes make no other sound. `windowclip quick` prints the settings; the app reads
 them at launch (`quick-record.json` in its support folder), so restart it after
 turning quick record on or off. Takes from `⌥⌘R`, the CLI and agents never run
 the command.
+
+**Auto-paste.** Once the text is on the clipboard, the app pastes it into
+whatever app is in front (it posts ⌘V, as dictation apps do) and the pill says
+**Pasted**. The text stays on the clipboard. It doesn't paste when the command
+failed, when a newer quick take has started, or when Windowclip itself is in
+front. Posting a keystroke needs the **Accessibility** permission: the first quick
+take that would have pasted without it is copied as usual, then macOS asks once
+("would like to control this computer using accessibility features"); turn
+Windowclip on in System Settings › Privacy & Security › Accessibility, and the
+next take pastes. After that, **Allow Auto-Paste…** in the status menu opens that
+pane. `windowclip quick --no-paste` (`"paste": false`) turns it off from the next
+take. The log says for every quick take whether it pasted and why not, and
+`windowclip doctor` reports `autoPaste`.
 
 Quick takes are for reading, not for showing, so they are smaller than other
 screen takes: the longer side is at most 1920 pixels (a 4K screen laid out at
@@ -287,8 +301,7 @@ it's registered — which is why it's registered *only* for the seconds a pill i
 on screen and released in every exit path. Outside a session, `esc` is yours.
 
 Both hotkeys use Carbon's `RegisterEventHotKey`, which needs **no Accessibility
-permission** — the app adds no permission types beyond the Screen Recording and
-Microphone grants the recorder already needs.
+permission**. Only auto-paste (below) asks for Accessibility.
 
 **Verifying a surface without recording anything:**
 
@@ -353,8 +366,8 @@ running process immediately, so that state cannot exist.)
 The buttons, though, are **real** on every one of those paths — an injected state
 decides what the window says, not what pressing it does. `--debug-setup-action`
 presses one through the window's own handler, because clicking it for real would
-need an Accessibility grant this app deliberately doesn't have (same reasoning as
-`--debug-reveal-recent`). Requesting a permission that is already granted is a
+need the Accessibility grant, which only auto-paste asks for and no debug run may
+assume (same reasoning as `--debug-reveal-recent`). Requesting a permission that is already granted is a
 no-op, which is what makes the request paths safe to exercise on a machine whose
 grants matter: `CGRequestScreenCaptureAccess()` and `AVCaptureDevice.requestAccess`
 both return `true` immediately and raise no prompt.
@@ -436,8 +449,8 @@ otherwise it measures whatever desktop is showing above and below the pill.
 
 **Verifying the human override.** The one link that can't be exercised
 synthetically is the physical `esc` press: the hotkey is a Carbon grab, and
-injecting a keystroke would need an Accessibility grant this app deliberately
-doesn't have. So the control surface exposes `escape`, which calls the very
+injecting a keystroke would need the Accessibility grant, which only auto-paste
+asks for. So the control surface exposes `escape`, which calls the very
 function the key calls — no separate code path, and no waiter of its own, so what
 it proves is that overriding an agent's session resolves that agent's pending
 `start` as `cancelled`:

@@ -58,6 +58,8 @@ struct SessionRequest {
     var maxSide: Int?
     /// Write the cursor and clicks beside the video (`<stem>.events.jsonl`). Quick takes only.
     var events: Bool = false
+    /// Paste the after-stop text into the app in front. Quick takes only.
+    var paste: Bool = false
 
     static let human = SessionRequest()
 }
@@ -240,7 +242,8 @@ final class SessionController {
         }
         let settings = quickSettings()
         let request = SessionRequest(source: .human, output: settings.outputURL(), quick: true,
-                                     afterStopCommand: settings.command, maxSide: settings.maxSide, events: settings.events)
+                                     afterStopCommand: settings.command, maxSide: settings.maxSide, events: settings.events,
+                                     paste: settings.paste)
         beginCountdown(for: .display(display), request: request)
     }
 
@@ -586,6 +589,7 @@ final class SessionController {
         // Read before clearRequest(): the request is this take's, and gone after.
         let quick = request.quick
         let afterStopCommand = request.afterStopCommand
+        let paste = request.paste
         if quick { finishingTake = take }
         phase = .saved
         // Save-time is the only place history is written: every session — hotkey,
@@ -618,14 +622,14 @@ final class SessionController {
                 self.pill.update(.saved(url: output, duration: duration))
                 return self.scheduleSavedDismiss()
             }
-            self.finishQuick(take: take, output: output, duration: duration, command: afterStopCommand)
+            self.finishQuick(take: take, output: output, duration: duration, command: afterStopCommand, paste: paste)
         }
     }
 
-    /// The after-stop step of a saved quick take: one clipboard write, and a beep
-    /// only when the command failed. A new take may start meanwhile; then only
-    /// the clipboard and the beep happen.
-    private func finishQuick(take: Int, output: URL, duration: TimeInterval, command: String?) {
+    /// The after-stop step of a saved quick take: one clipboard write, a beep
+    /// only when the command failed, then ⌘V when the take wants it and may. A new
+    /// take may start meanwhile; then only the clipboard and the beep happen.
+    private func finishQuick(take: Int, output: URL, duration: TimeInterval, command: String?, paste: Bool) {
         if command != nil, ownsPill(take) {
             pill.update(.finishing(url: output, duration: duration, status: "Transcribing…", done: false))
         }
@@ -645,11 +649,36 @@ final class SessionController {
             self.effects.copy(outcome.text)
             if !outcome.ok { self.effects.play(.failed) }
             Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
-            guard self.ownsPill(take) else { return }
-            self.pill.update(.finishing(url: output, duration: duration,
-                                        status: outcome.ok ? "Copied" : "Copied path only", done: true))
-            self.scheduleSavedDismiss()
+            let copied = outcome.ok ? "Copied" : "Copied path only"
+            switch pasteDecision(wanted: paste, refusal: self.effects.pasteRefusal, outcomeOK: outcome.ok,
+                                 newerTake: self.takeNumber != take, selfFrontmost: self.effects.frontmostIsSelf(),
+                                 access: self.effects.canPaste()) {
+            case .paste:
+                return self.effects.paste { [weak self] target in
+                    guard let self else { return }
+                    Log.write("quick", target.map { "take \(take): pasted: ⌘V posted to \($0)" }
+                        ?? "take \(take): not pasted: the keystroke could not be made")
+                    self.showQuickDone(take: take, output: output, duration: duration, status: target == nil ? copied : "Pasted")
+                }
+            case .needsAccess:
+                let ask = !self.effects.askedToPaste()
+                Log.write("quick", "take \(take): not pasted: \(AppIdentity.current.name) doesn't have Accessibility"
+                    + " (System Settings › Privacy & Security › Accessibility)" + (ask ? "; asking macOS, this once" : ""))
+                if ask {
+                    self.effects.markAskedToPaste()
+                    self.effects.askToPaste()
+                }
+            case let .skip(reason):
+                Log.write("quick", "take \(take): not pasted: \(reason)")
+            }
+            self.showQuickDone(take: take, output: output, duration: duration, status: copied)
         }
+    }
+
+    private func showQuickDone(take: Int, output: URL, duration: TimeInterval, status: String) {
+        guard ownsPill(take) else { return }
+        pill.update(.finishing(url: output, duration: duration, status: status, done: true))
+        scheduleSavedDismiss()
     }
 
     private func ownsPill(_ take: Int) -> Bool { phase == .saved && takeNumber == take }

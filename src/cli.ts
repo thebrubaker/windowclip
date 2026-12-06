@@ -352,7 +352,8 @@ Usage:
   windowclip quick [--on|--off] [--folder <dir> | --folder default] [--prefix <p>]
                    [--command <cmd> | --no-command]
                    [--max-side <px> | --max-side full]
-                   [--events | --no-events] [--shortcut <keys>] [--root <dir>]
+                   [--events | --no-events] [--paste | --no-paste]
+                   [--shortcut <keys>] [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
@@ -367,6 +368,9 @@ Usage:
                                     --no-events stops writing
                                     <video>.events.jsonl (cursor path, clicks
                                     and scrolls, never keys) beside each take.
+                                    --no-paste leaves the text on the
+                                    clipboard instead of pasting it into the
+                                    app in front (pasting needs Accessibility).
                                     --shortcut sets the keys, e.g. cmd+; (default
                                     cmd+shift+;; cmd, ctrl or opt required);
                                     read at launch
@@ -808,6 +812,8 @@ function runQuick(rest: string[]): never {
       }
       change.shortcut = parsed.text;
     }
+    else if (a === "--paste") change.paste = true;
+    else if (a === "--no-paste") change.paste = false;
     else if (a === "--events") change.events = true;
     else if (a === "--no-events") change.events = false;
     else if (a === "--max-side") {
@@ -828,7 +834,7 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, shortcut: DEFAULT_SHORTCUT, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, paste: true, shortcut: DEFAULT_SHORTCUT, ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
@@ -883,7 +889,8 @@ function quickRecordReport(support: string): Record<string, unknown> {
     shortcutProblem = `shortcut ${JSON.stringify(raw)} is not text; using ${DEFAULT_SHORTCUT}`;
   }
   return {
-    enabled: file.enabled === true, events: file.events !== false, shortcut, takesGoTo: quickTakesGoTo(file.folder),
+    enabled: file.enabled === true, events: file.events !== false, paste: file.paste !== false, shortcut,
+    takesGoTo: quickTakesGoTo(file.folder),
     ...(shortcutProblem ? { shortcutProblem } : {}),
   };
 }
@@ -943,10 +950,17 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
   const tcc = sh("/usr/bin/sqlite3", ["-readonly", "-separator", "=", "/Library/Application Support/com.apple.TCC/TCC.db",
     `select service, auth_value from access where client = '${IDENTITY.bundleId}'`]);
   report.tcc = tcc.status === 0 ? tcc.out.split("\n").filter(Boolean) : "unreadable (needs Full Disk Access)";
+  const quick = report.quickRecord as { enabled: boolean; paste: boolean };
+  report.autoPaste = {
+    on: quick.enabled && quick.paste,
+    accessibility: Array.isArray(report.tcc) ? (report.tcc.includes("kTCCServiceAccessibility=2") ? "granted" : "not granted") : "unknown",
+    from: Array.isArray(report.tcc) ? "TCC.db" : "TCC.db, unreadable",
+  };
   const st = report.state as { reason?: string };
   report.summary = `${IDENTITY_KIND} is ${report.phase}; next take → ${next.output} (from: ${next.outputFrom}), ` +
     `background ${next.background} (from: ${next.backgroundFrom}); predicted from files (${why})` +
-    (st.reason ? `; stale state.json: ${st.reason}` : "");
+    (st.reason ? `; stale state.json: ${st.reason}` : "") +
+    (report.autoPaste.on && report.autoPaste.accessibility === "not granted" ? "; quick takes are copied, not pasted: Accessibility not granted" : "");
   return report;
 }
 

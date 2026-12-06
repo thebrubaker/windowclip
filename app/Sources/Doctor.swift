@@ -64,6 +64,7 @@ enum Doctor {
         out["background"] = json(paths.support.appendingPathComponent("background.json")) ?? NSNull()
         out["recorder"] = recorder(paths.bundle.appendingPathComponent("Contents/MacOS/recorder"))
         out["tcc"] = tcc(identity.bundleId)
+        out["autoPaste"] = autoPaste(quick: out["quickRecord"] as? [String: Any] ?? [:], live: state.live, tcc: out["tcc"] ?? NSNull())
         out["summary"] = summary(out)
         return out
     }
@@ -165,6 +166,18 @@ enum Doctor {
         return result.out.split(separator: "\n").map(String.init)
     }
 
+    /// Whether quick takes will paste. The grant is what the running app saw, else
+    /// TCC.db's row; never asked here, since `--doctor` run from a shell would get
+    /// the terminal's answer.
+    static func autoPaste(quick: [String: Any], live: [String: Any]?, tcc: Any) -> [String: Any] {
+        let on = (quick["enabled"] as? Bool ?? false) && (quick["paste"] as? Bool ?? true)
+        if let granted = (live?["permissions"] as? [String: Any])?["accessibility"] as? Bool {
+            return ["on": on, "accessibility": granted ? "granted" : "not granted", "from": "the running app"]
+        }
+        guard let rows = tcc as? [String] else { return ["on": on, "accessibility": "unknown", "from": "TCC.db, unreadable"] }
+        return ["on": on, "accessibility": rows.contains("kTCCServiceAccessibility=2") ? "granted" : "not granted", "from": "TCC.db"]
+    }
+
     static func run(_ tool: String, _ args: [String]) -> (status: Int32, out: String, err: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
@@ -182,8 +195,11 @@ enum Doctor {
         let next = r["next"] as? [String: Any] ?? [:]
         let mode = (r["predicted"] as? Bool) == true ? "predicted from files" : "from the running app"
         let stale = ((r["state"] as? [String: Any])?["reason"] as? String).map { "; stale state.json: \($0)" } ?? ""
+        let paste = r["autoPaste"] as? [String: Any] ?? [:]
+        let unpasted = paste["on"] as? Bool == true && paste["accessibility"] as? String == "not granted"
+            ? "; quick takes are copied, not pasted: Accessibility not granted" : ""
         return "\(r["identity"] ?? "?") is \(r["phase"] ?? "?"); next take → \(next["output"] ?? "?") (from: \(next["outputFrom"] ?? "?")), "
-            + "background \(next["background"] ?? "?") (from: \(next["backgroundFrom"] ?? "?")); \(mode)\(stale)"
+            + "background \(next["background"] ?? "?") (from: \(next["backgroundFrom"] ?? "?")); \(mode)\(stale)\(unpasted)"
     }
 }
 

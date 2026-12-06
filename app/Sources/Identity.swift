@@ -18,6 +18,9 @@ struct AppIdentity: Equatable, Sendable {
 
     var registersHotkeys: Bool { kind == .prod }
     var recordsMicrophone: Bool { kind == .prod }
+    /// Posts ⌘V after a quick take. Never the dev copy: it runs on a machine whose
+    /// keyboard belongs to someone else's live session.
+    var pastes: Bool { kind == .prod }
     var answersDevCommands: Bool { kind == .dev }
 
     static func resolve(bundleId: String?) -> AppIdentity {

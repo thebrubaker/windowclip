@@ -44,8 +44,8 @@ struct LaunchOptions {
     var debugReveal = false
     /// Fire the status menu's Nth "Recent Recordings" item — the real NSMenuItem,
     /// its real target/action — then quit. A menu item is only as good as what
-    /// happens when it is clicked, and clicking one for real needs an
-    /// Accessibility grant this app deliberately doesn't have.
+    /// happens when it is clicked, and clicking one for real needs the
+    /// Accessibility grant, which only auto-paste asks for and no debug run may assume.
     var debugRevealRecent: Int?
     /// Dress a debug surface as an agent-initiated session (violet ring +
     /// attribution). The agent pill has its own text runs — "Claude · Recording
@@ -82,7 +82,7 @@ struct LaunchOptions {
     var debugLive = false
     /// Fire a row's real action — the same closure a click runs — then quit. A
     /// button is only as good as what happens when it's pressed, and pressing one
-    /// for real needs an Accessibility grant this app deliberately doesn't have.
+    /// for real needs the Accessibility grant, which only auto-paste asks for.
     /// Same trick as `--debug-reveal-recent`.
     var debugSetupAction: PermissionKind?
     /// Fire the status-menu item whose title contains this text, then quit.
@@ -179,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ))
             Log.write("app", "could not register ⌥⌘R — another app is probably holding it")
         }
-        session.effects = .live
+        session.effects = .live(pastes: identity.pastes)
         registerQuickRecord(session: session, identity: identity)
 
         installStatusItem()
@@ -213,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quickHotkeyState = report.state
         for line in report.log { Log.write("app", line) }
         Log.write("app", "quick record → \(settings.payload["takesGoTo"] ?? "?"), command: \(settings.command ?? "none")")
+        Log.write("app", settings.paste
+            ? "auto-paste on; Accessibility \(AutoPaste.hasAccess ? "granted" : "not granted yet (macOS asks after the first quick take)")"
+            : "auto-paste off")
     }
 
     /// What `state.json` says about this copy, beside the session.
@@ -230,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "screenNow": CGPreflightScreenCaptureAccess(),
                 "screenAtLaunch": Permissions.screenGrantedAtLaunch,
                 "microphone": AVCaptureDevice.authorizationStatus(for: .audio).rawValue,
+                "accessibility": AutoPaste.hasAccess,
             ],
             "hotkey": identity.registersHotkeys ? (HotkeyManager.shared.isRegistered(.toggle) ? "registered" : "failed") : "none",
             "quickHotkey": quickHotkeyState,
@@ -355,8 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // physical Esc key calls, with no waiter of its own, so what it proves is
         // that a user overriding an agent's session resolves that agent's pending
         // `start` as cancelled. A synthetic key event can't prove that (the hotkey
-        // is a Carbon grab, not a keystroke anyone can inject without an
-        // Accessibility grant this app deliberately doesn't have), so the same
+        // is a Carbon grab, and a test can't inject a keystroke without the
+        // Accessibility grant, which only auto-paste asks for), so the same
         // entry point is exposed directly rather than approximated.
         case "escape":
             session.escape(via: "control escape")
@@ -452,6 +456,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // so enablement here has to be stated rather than assumed.
         permissions.isEnabled = true
         menu.addItem(permissions)
+
+        if showsAllowAutoPaste {
+            let allow = NSMenuItem(title: "Allow Auto-Paste…", action: #selector(allowAutoPaste), keyEquivalent: "")
+            allow.target = self
+            allow.isEnabled = true
+            menu.addItem(allow)
+        }
 
         let revealLog = NSMenuItem(title: "Reveal Log", action: #selector(revealLog), keyEquivalent: "")
         revealLog.target = self
@@ -552,6 +563,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Summoned on demand, so the window is reachable when everything is already
     /// granted — the launch gate deliberately won't show it then.
+    /// Quick takes would paste but macOS hasn't given the app Accessibility.
+    private var showsAllowAutoPaste: Bool {
+        let settings = QuickRecordSettings.load()
+        return AppIdentity.current.pastes && settings.enabled && settings.paste && !AutoPaste.hasAccess
+    }
+
+    /// The first time, macOS's own prompt, which also lists the app in Settings;
+    /// after that the prompt won't come again, so the Settings pane itself.
+    @objc private func allowAutoPaste() {
+        if AutoPaste.asked {
+            Log.write("app", "Allow Auto-Paste: opening \(AutoPaste.settingsURL.absoluteString)")
+            NSWorkspace.shared.open(AutoPaste.settingsURL)
+        } else {
+            Log.write("app", "Allow Auto-Paste: asking macOS for Accessibility")
+            AutoPaste.markAsked()
+            AutoPaste.askForAccess()
+        }
+    }
+
     @objc private func showSetupFromMenu() {
         showSetup()
     }
@@ -837,8 +867,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Fire the status-menu item whose title contains `needle` — the real NSMenuItem,
     /// its real target and action. A menu entry is only worth as much as what happens
-    /// when it is clicked, and clicking one for real needs an Accessibility grant this
-    /// app deliberately doesn't have.
+    /// when it is clicked, and clicking one for real needs the Accessibility grant,
+    /// which only auto-paste asks for.
     private func runDebugFireMenu(_ needle: String) {
         installStatusItem()
         guard let menu = statusItem?.menu else { exit(70) }
