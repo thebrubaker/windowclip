@@ -14,8 +14,8 @@ swiftc -target "$(uname -m)-apple-macosx15.0" "$HERE/main.swift" "$TREE/app/Sour
   || { cat "$WORK/build.log"; exit 2; }
 echo "== tree: $TREE"
 status=0
-"$WORK/suite" "$HERE/cases.json" || status=1
+"$WORK/suite" "$HERE/cases.json" "$HERE/lists.json" || status=1
 mkdir -p "$WORK/t/src" "$WORK/t/test/shortcut-suite"
 cp "$TREE/src/shortcut.ts" "$WORK/t/src/" && cp "$HERE/twin.ts" "$WORK/t/test/shortcut-suite/"
-bun "$WORK/t/test/shortcut-suite/twin.ts" "$HERE/cases.json" || status=1
+bun "$WORK/t/test/shortcut-suite/twin.ts" "$HERE/cases.json" "$HERE/lists.json" || status=1
 exit $status

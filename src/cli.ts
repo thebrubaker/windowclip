@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_SHORTCUT, parseShortcut } from "./shortcut";
+import { DEFAULT_SHORTCUT, parseShortcut, parseShortcutList } from "./shortcut";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
@@ -371,9 +371,12 @@ Usage:
                                     --no-paste leaves the text on the
                                     clipboard instead of pasting it into the
                                     app in front (pasting needs Accessibility).
-                                    --shortcut sets the keys, e.g. cmd+; (default
-                                    cmd+shift+;; cmd, ctrl or opt required);
-                                    read at launch
+                                    --shortcut sets the keys, e.g. cmd+;
+                                    (default cmd+shift+;). Needs cmd, ctrl or
+                                    opt, except f13-f20, which can go alone.
+                                    Give it more than once for several keys,
+                                    e.g. --shortcut 'cmd+;' --shortcut f19.
+                                    Read at launch.
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,
   with its own folder, socket and log, instead of the installed app.
@@ -784,6 +787,7 @@ function plistValue(plist: string, key: string): string | undefined {
 function runQuick(rest: string[]): never {
   let root = APP_SUPPORT;
   const change: Record<string, unknown> = {};
+  const shortcuts: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const value = () => {
@@ -810,7 +814,8 @@ function runQuick(rest: string[]): never {
         console.error(`[windowclip] --shortcut ${v}: ${parsed.problem}`);
         process.exit(64);
       }
-      change.shortcut = parsed.text;
+      if (!shortcuts.includes(parsed.text)) shortcuts.push(parsed.text);
+      change.shortcut = shortcuts.length === 1 ? shortcuts[0] : shortcuts;
     }
     else if (a === "--paste") change.paste = true;
     else if (a === "--no-paste") change.paste = false;
@@ -878,18 +883,10 @@ function runDoctor(rest: string[]): never {
 /** What quick-record.json asks for, read the way the app reads it (shortcut included). */
 function quickRecordReport(support: string): Record<string, unknown> {
   const file = (readJSON(resolve(support, "quick-record.json")) as Record<string, unknown> | undefined) ?? {};
-  const raw = file.shortcut;
-  let shortcut = DEFAULT_SHORTCUT;
-  let shortcutProblem: string | undefined;
-  if (typeof raw === "string") {
-    const parsed = parseShortcut(raw);
-    if (parsed.text !== undefined) shortcut = parsed.text;
-    else shortcutProblem = `shortcut "${raw}" not understood (${parsed.problem}); using ${DEFAULT_SHORTCUT}`;
-  } else if (raw !== undefined && raw !== null) {
-    shortcutProblem = `shortcut ${JSON.stringify(raw)} is not text; using ${DEFAULT_SHORTCUT}`;
-  }
+  const { shortcuts, problems } = parseShortcutList(file.shortcut);
+  const shortcutProblem = problems.length ? problems.join("; ") : undefined;
   return {
-    enabled: file.enabled === true, events: file.events !== false, paste: file.paste !== false, shortcut,
+    enabled: file.enabled === true, events: file.events !== false, paste: file.paste !== false, shortcut: shortcuts.join(", "),
     takesGoTo: quickTakesGoTo(file.folder),
     ...(shortcutProblem ? { shortcutProblem } : {}),
   };

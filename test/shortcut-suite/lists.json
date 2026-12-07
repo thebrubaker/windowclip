@@ -1,0 +1,14 @@
+[
+  {"in": null, "shortcuts": ["cmd+shift+;"], "problems": []},
+  {"in": "cmd+;", "shortcuts": ["cmd+;"], "problems": []},
+  {"in": "shift+;", "shortcuts": ["cmd+shift+;"], "problems": ["shortcut \"shift+;\" not understood (it needs cmd, ctrl or opt, or it would take that key from every app; f13-f20 can go alone); using cmd+shift+;"]},
+  {"in": ["cmd+;", "f19"], "shortcuts": ["cmd+;", "f19"], "problems": []},
+  {"in": ["f19", "cmd+;"], "shortcuts": ["f19", "cmd+;"], "problems": []},
+  {"in": ["cmd+;"], "shortcuts": ["cmd+;"], "problems": []},
+  {"in": ["cmd+;", "f21", "f19"], "shortcuts": ["cmd+;", "f19"], "problems": ["shortcut \"f21\" not understood (f21 is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = `, space, f1-f20)); skipped"]},
+  {"in": ["cmd+;", 1, "f19"], "shortcuts": ["cmd+;", "f19"], "problems": ["shortcut entry 2 is not text; skipped"]},
+  {"in": ["cmd+;", "command+;"], "shortcuts": ["cmd+;"], "problems": ["shortcut \"command+;\" repeats \"cmd+;\" earlier in the list; skipped"]},
+  {"in": ["opt+cmd+r", "f19"], "shortcuts": ["f19"], "problems": ["shortcut \"opt+cmd+r\" not understood (cmd+opt+r is the picker's shortcut); skipped"]},
+  {"in": [], "shortcuts": ["cmd+shift+;"], "problems": ["no usable shortcut in the list; using cmd+shift+;"]},
+  {"in": ["f12"], "shortcuts": ["cmd+shift+;"], "problems": ["shortcut \"f12\" not understood (it needs cmd, ctrl or opt, or it would take that key from every app; f13-f20 can go alone); skipped", "no usable shortcut in the list; using cmd+shift+;"]}
+]

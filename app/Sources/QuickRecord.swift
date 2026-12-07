@@ -24,10 +24,10 @@ struct QuickRecordSettings: Equatable {
     /// Paste the text into the app in front once it's on the clipboard (needs
     /// Accessibility). On unless the file says `"paste": false`.
     var paste = true
-    /// The hotkey that starts and stops a quick take. Read at launch only.
-    var shortcut = QuickShortcut.standard
-    /// Why the file's `"shortcut"` was not used, when it wasn't.
-    var shortcutProblem: String?
+    /// The hotkeys that start and stop a quick take, any of them. Read at launch only.
+    var shortcuts = [QuickShortcut.standard]
+    /// Why entries of the file's `"shortcut"` were not used, when they weren't.
+    var shortcutProblems: [String] = []
 
     static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
@@ -56,18 +56,7 @@ struct QuickRecordSettings: Equatable {
         settings.maxSide = maxSide(json["maxSide"])
         settings.events = json["events"] as? Bool ?? true
         settings.paste = json["paste"] as? Bool ?? true
-        switch json["shortcut"] {
-        case nil, is NSNull: break
-        case let text as String:
-            let parsed = QuickShortcut.parse(text)
-            if let shortcut = parsed.shortcut {
-                settings.shortcut = shortcut
-            } else {
-                settings.shortcutProblem = "shortcut \"\(text)\" not understood (\(parsed.problem ?? "?")); using \(QuickShortcut.defaultText)"
-            }
-        case let other?:
-            settings.shortcutProblem = "shortcut \(other) is not text; using \(QuickShortcut.defaultText)"
-        }
+        (settings.shortcuts, settings.shortcutProblems) = QuickShortcut.parseList(json["shortcut"])
         return settings
     }
 
@@ -97,8 +86,8 @@ struct QuickRecordSettings: Equatable {
         p["maxSide"] = maxSide ?? NSNull()
         p["events"] = events
         p["paste"] = paste
-        p["shortcut"] = shortcut.text
-        if let shortcutProblem { p["shortcutProblem"] = shortcutProblem }
+        p["shortcut"] = shortcuts.map(\.text).joined(separator: ", ")
+        if !shortcutProblems.isEmpty { p["shortcutProblem"] = shortcutProblems.joined(separator: "; ") }
         return p
     }
 }

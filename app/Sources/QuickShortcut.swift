@@ -1,4 +1,4 @@
-// The quick-take shortcut: `"shortcut"` in quick-record.json, e.g. "cmd+;".
+// The quick-take shortcuts: `"shortcut"` in quick-record.json, e.g. "cmd+;" or ["cmd+;", "f19"].
 // Twin of src/shortcut.ts; test/shortcut-suite holds both to one table.
 
 import Carbon.HIToolbox
@@ -42,12 +42,54 @@ struct QuickShortcut: Equatable {
         return k
     }()
 
+    /// Keys no keyboard types text with and no app uses, so they may start a take alone.
+    static let standalone: Set<String> = Set((13...20).map { "f\($0)" })
+
+    /// The file's `"shortcut"`: absent, one string, or a list of them. Every usable
+    /// entry is kept; with none left, the default.
+    static func parseList(_ value: Any?) -> (shortcuts: [QuickShortcut], problems: [String]) {
+        switch value {
+        case nil, is NSNull:
+            return ([standard], [])
+        case let text as String:
+            let parsed = parse(text)
+            if let shortcut = parsed.shortcut { return ([shortcut], []) }
+            return ([standard], ["shortcut \"\(text)\" not understood (\(parsed.problem ?? "?")); using \(defaultText)"])
+        case let list as [Any]:
+            var shortcuts: [QuickShortcut] = []
+            var problems: [String] = []
+            for (i, entry) in list.enumerated() {
+                guard let text = entry as? String else {
+                    problems.append("shortcut entry \(i + 1) is not text; skipped")
+                    continue
+                }
+                let parsed = parse(text)
+                guard let shortcut = parsed.shortcut else {
+                    problems.append("shortcut \"\(text)\" not understood (\(parsed.problem ?? "?")); skipped")
+                    continue
+                }
+                if shortcuts.contains(where: { $0.text == shortcut.text }) {
+                    problems.append("shortcut \"\(text)\" repeats \"\(shortcut.text)\" earlier in the list; skipped")
+                    continue
+                }
+                shortcuts.append(shortcut)
+            }
+            if shortcuts.isEmpty {
+                problems.append("no usable shortcut in the list; using \(defaultText)")
+                shortcuts = [standard]
+            }
+            return (shortcuts, problems)
+        case let other?:
+            return ([standard], ["shortcut \(other) is not text; using \(defaultText)"])
+        }
+    }
+
     /// A shortcut, or why the text isn't one.
     static func parse(_ raw: String) -> (shortcut: QuickShortcut?, problem: String?) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // "+" is a separator, so a trailing "+" never names the key.
         let parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count >= 2, let key = parts.last, !key.isEmpty, !parts.dropLast().contains("") else {
+        guard let key = parts.last, !key.isEmpty, !parts.dropLast().contains("") else {
             return (nil, "write it as modifiers and one key joined by +, like cmd+;")
         }
         var flags = 0
@@ -62,8 +104,8 @@ struct QuickShortcut: Equatable {
         }
         if key == "esc" || key == "escape" { return (nil, "esc cancels a quick take, so it can't start one") }
         guard let code = keys[key] else { return (nil, "\(key) is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = `, space, f1-f20)") }
-        guard flags & (cmdKey | controlKey | optionKey) != 0 else {
-            return (nil, "it needs cmd, ctrl or opt, or it would take that key from every app")
+        guard flags & (cmdKey | controlKey | optionKey) != 0 || standalone.contains(key) else {
+            return (nil, "it needs cmd, ctrl or opt, or it would take that key from every app; f13-f20 can go alone")
         }
         let ordered = modifierNames.map(\.name).filter(names.contains)
         let shortcut = QuickShortcut(keyCode: UInt32(code), modifiers: UInt32(flags), text: (ordered + [key]).joined(separator: "+"))
@@ -90,18 +132,27 @@ struct QuickShortcut: Equatable {
     }
 }
 
-/// What the app logs and publishes about the quick hotkey at launch.
-func quickHotkeyReport(shortcut: QuickShortcut, problem: String?, status: OSStatus, systemClash: Bool) -> (log: [String], state: String) {
-    var log: [String] = []
-    if let problem { log.append("quick record: \(problem)") }
-    if systemClash { log.append("quick record: \(shortcut.text) is also a system shortcut (System Settings › Keyboard › Keyboard Shortcuts); the system may get it first") }
-    let state: String
-    if status == noErr {
-        log.append("registered \(shortcut.text) for quick record")
-        state = "registered \(shortcut.text)"
-    } else {
-        log.append("could not register \(shortcut.text) for quick record (OSStatus \(status)); another app probably holds it")
-        state = "failed \(shortcut.text) (OSStatus \(status))"
+/// One quick-take key as the app tried to register it.
+struct QuickRegistration {
+    let shortcut: QuickShortcut
+    let status: OSStatus
+    let systemClash: Bool
+}
+
+/// What the app logs and publishes about the quick hotkeys at launch.
+func quickHotkeyReport(_ registrations: [QuickRegistration], problems: [String]) -> (log: [String], state: String) {
+    var log = problems.map { "quick record: \($0)" }
+    var states: [String] = []
+    for r in registrations {
+        let keys = r.shortcut.text
+        if r.systemClash { log.append("quick record: \(keys) is also a system shortcut (System Settings › Keyboard › Keyboard Shortcuts); the system may get it first") }
+        if r.status == noErr {
+            log.append("registered \(keys) for quick record")
+            states.append("registered \(keys)" + (r.systemClash ? " (also a system shortcut)" : ""))
+        } else {
+            log.append("could not register \(keys) for quick record (OSStatus \(r.status)); another app probably holds it")
+            states.append("failed \(keys) (OSStatus \(r.status))" + (r.systemClash ? " (also a system shortcut)" : ""))
+        }
     }
-    return (log, state + (problem != nil ? " (the file's shortcut was not understood)" : "") + (systemClash ? " (also a system shortcut)" : ""))
+    return (log, states.joined(separator: ", ") + (problems.isEmpty ? "" : " (the file's shortcut was not understood)"))
 }

@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showSetupIfIncomplete()
     }
 
-    /// The quick-take hotkey (⌘⇧; unless `"shortcut"` says otherwise), only when
+    /// The quick-take hotkeys (⌘⇧; unless `"shortcut"` says otherwise), only when
     /// `quick-record.json` turns quick record on. Read once at launch.
     private func registerQuickRecord(session: SessionController, identity: AppIdentity) {
         let settings = QuickRecordSettings.load()
@@ -205,11 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard identity.registersHotkeys else {
             return note("\(identity.name): quick record on, no hotkey; use the socket's quick")
         }
-        HotkeyManager.shared.quickShortcut = settings.shortcut
+        HotkeyManager.shared.quickShortcuts = settings.shortcuts
         HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() })
-        let report = quickHotkeyReport(shortcut: settings.shortcut, problem: settings.shortcutProblem,
-                                       status: HotkeyManager.shared.lastStatus,
-                                       systemClash: settings.shortcut.clashes(with: QuickShortcut.systemShortcuts()))
+        let system = QuickShortcut.systemShortcuts()
+        let registrations = zip(settings.shortcuts, HotkeyManager.shared.lastStatuses).map {
+            QuickRegistration(shortcut: $0, status: $1, systemClash: $0.clashes(with: system))
+        }
+        let report = quickHotkeyReport(registrations, problems: settings.shortcutProblems)
         quickHotkeyState = report.state
         for line in report.log { Log.write("app", line) }
         Log.write("app", "quick record → \(settings.payload["takesGoTo"] ?? "?"), command: \(settings.command ?? "none")")

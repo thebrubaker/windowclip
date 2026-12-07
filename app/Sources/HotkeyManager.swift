@@ -67,13 +67,13 @@ final class HotkeyManager {
         }
     }
 
-    /// The quick-take keys from quick-record.json; nil is ⌘⇧;.
-    var quickShortcut: QuickShortcut?
-    /// The OSStatus of the last registration attempt.
-    private(set) var lastStatus: OSStatus = noErr
+    /// The quick-take keys from quick-record.json; empty is ⌘⇧;. Every one fires `.quick`.
+    var quickShortcuts: [QuickShortcut] = []
+    /// One OSStatus per key of the last registration attempt, in order.
+    private(set) var lastStatuses: [OSStatus] = []
 
     private var handlerRef: EventHandlerRef?
-    private var registered: [Binding: EventHotKeyRef] = [:]
+    private var registered: [Binding: [EventHotKeyRef]] = [:]
     private var actions: [Binding: () -> Void] = [:]
 
     private init() {}
@@ -96,25 +96,27 @@ final class HotkeyManager {
         actions[binding] = action
         guard registered[binding] == nil else { return true }
 
-        var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x7374_6773 /* 'stgs' */), id: binding.rawValue)
-        let custom = binding == .quick ? quickShortcut : nil
-        let status = RegisterEventHotKey(
-            custom?.keyCode ?? binding.keyCode, custom?.modifiers ?? binding.modifiers, id, GetApplicationEventTarget(), 0, &ref
-        )
-        lastStatus = status
-        guard status == noErr, let ref else {
-            // Most likely another app already owns this combination.
-            note("hotkey \(binding) registration failed (OSStatus \(status)) — is it taken?")
-            return false
+        let keys: [(code: UInt32, modifiers: UInt32)] = binding == .quick && !quickShortcuts.isEmpty
+            ? quickShortcuts.map { ($0.keyCode, $0.modifiers) }
+            : [(binding.keyCode, binding.modifiers)]
+        var refs: [EventHotKeyRef] = []
+        lastStatuses = keys.map { key in
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(key.code, key.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref { refs.append(ref) } else {
+                // Most likely another app already owns this combination.
+                note("hotkey \(binding) registration failed (OSStatus \(status)) — is it taken?")
+            }
+            return status
         }
-        registered[binding] = ref
+        guard !refs.isEmpty else { return false }
+        registered[binding] = refs
         return true
     }
 
     func unregister(_ binding: Binding) {
-        guard let ref = registered.removeValue(forKey: binding) else { return }
-        UnregisterEventHotKey(ref)
+        for ref in registered.removeValue(forKey: binding) ?? [] { UnregisterEventHotKey(ref) }
     }
 
     func isRegistered(_ binding: Binding) -> Bool { registered[binding] != nil }

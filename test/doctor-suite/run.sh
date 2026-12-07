@@ -128,6 +128,21 @@ if grep -q homeOverride "$TREE/app/Sources/QuickRecord.swift" 2>/dev/null; then
   q="$(qcli --folder default)"
   verdict "quick --folder default: back to the folder per day" "$(jq -c '{folder,takesGoTo}' <<<"$q")" \
     test "$(jq -r '.folder' "$F/quick-record.json")|$(jq -r .quickRecord.takesGoTo <<<"$(doctor)")" == "null|$byday"
+  if grep -q parseList "$TREE/app/Sources/QuickShortcut.swift"; then
+    qcli --shortcut 'command+;' --shortcut F19 >/dev/null
+    verdict "quick --shortcut twice: a list in the file, both keys read by --doctor" "$(jq -c .shortcut "$F/quick-record.json")" \
+      test "$(jq -c .shortcut "$F/quick-record.json")|$(jq -r .quickRecord.shortcut <<<"$(doctor)")" == '["cmd+;","f19"]|cmd+;, f19'
+    qcli --shortcut 'cmd+;' >/dev/null
+    verdict "quick --shortcut once: a plain string, as older builds read it" "$(jq -c .shortcut "$F/quick-record.json")" \
+      test "$(jq -c .shortcut "$F/quick-record.json")" == '"cmd+;"'
+    printf '{"enabled":true,"shortcut":["cmd+;","f21","f19"]}' > "$F/quick-record.json"
+    r="$(doctor)"
+    verdict "--doctor: a list keeps its good keys and names the bad one" "$(jq -c .quickRecord <<<"$r")" \
+      test "$(jq -r '.quickRecord.shortcut' <<<"$r")|$(jq -r '.quickRecord.shortcutProblem' <<<"$r" | grep -c '"f21".*skipped')" == "cmd+;, f19|1"
+    r="$(cli --files --root "$F" --app "$WORK/Old.app")"
+    verdict "CLI --files: the same reading of the same list" "$(jq -c .quickRecord <<<"$r")" \
+      test "$(jq -r '.quickRecord.shortcut' <<<"$r")|$(jq -r '.quickRecord.shortcutProblem' <<<"$r" | grep -c '"f21".*skipped')" == "cmd+;, f19|1"
+  fi
   rm -f "$F/quick-record.json"
 fi
 

@@ -34,16 +34,38 @@ let system = [(keyCode: kVK_Space, modifiers: cmdKey | 0x10000, enabled: true), 
 check("an enabled system shortcut with the same keys clashes; a disabled one doesn't",
       spotlight.clashes(with: system) && !cmdSemi.clashes(with: system) && !standard.clashes(with: system), "")
 
-let ok = quickHotkeyReport(shortcut: cmdSemi, problem: nil, status: noErr, systemClash: false)
+let ok = quickHotkeyReport([QuickRegistration(shortcut: cmdSemi, status: noErr, systemClash: false)], problems: [])
 check("registered: the log and state name the real keys", ok.state == "registered cmd+;" && ok.log == ["registered cmd+; for quick record"], "\(ok)")
-let taken = quickHotkeyReport(shortcut: cmdSemi, problem: nil, status: OSStatus(eventHotKeyExistsErr), systemClash: true)
+let taken = quickHotkeyReport([QuickRegistration(shortcut: cmdSemi, status: OSStatus(eventHotKeyExistsErr), systemClash: true)], problems: [])
 check("a failure gives the OSStatus; a system clash is warned in the log and the state",
       taken.state == "failed cmd+; (OSStatus -9878) (also a system shortcut)" && taken.log.count == 2
         && taken.log[0].contains("also a system shortcut") && taken.log[1].contains("OSStatus -9878"), "\(taken)")
-let fallback = quickHotkeyReport(shortcut: standard, problem: "shortcut \"shift+;\" not understood (x); using cmd+shift+;", status: noErr, systemClash: false)
+let fallback = quickHotkeyReport([QuickRegistration(shortcut: standard, status: noErr, systemClash: false)],
+                                 problems: ["shortcut \"shift+;\" not understood (x); using cmd+shift+;"])
 check("a bad hand-edited value: logged, the default registered, and the state says so",
       fallback.state == "registered cmd+shift+; (the file's shortcut was not understood)" && fallback.log.first?.contains("shift+;") == true,
       "\(fallback)")
+
+// Several keys: one log line and one state entry per key, a bad entry named and the rest kept.
+let f19 = QuickShortcut.parse("f19").shortcut!
+check("a bare f19 is the F19 key with no modifiers", f19.keyCode == UInt32(kVK_F19) && f19.modifiers == 0, "\(f19)")
+let two = quickHotkeyReport([QuickRegistration(shortcut: cmdSemi, status: noErr, systemClash: false),
+                             QuickRegistration(shortcut: f19, status: OSStatus(eventHotKeyExistsErr), systemClash: false)],
+                            problems: ["shortcut \"f21\" not understood (x); skipped"])
+check("two keys: each is reported, one failing doesn't hide the other, a skipped entry is logged",
+      two.state == "registered cmd+;, failed f19 (OSStatus -9878) (the file's shortcut was not understood)"
+        && two.log == ["quick record: shortcut \"f21\" not understood (x); skipped", "registered cmd+; for quick record",
+                       "could not register f19 for quick record (OSStatus -9878); another app probably holds it"], "\(two)")
+
+let lists = (try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))) as! [[String: Any]]
+var wrongLists: [String] = []
+for c in lists {
+    let got = QuickShortcut.parseList(c["in"])
+    if got.shortcuts.map(\.text) != c["shortcuts"] as! [String] || got.problems != c["problems"] as! [String] {
+        wrongLists.append("\(c["in"] ?? "nil") → \(got.shortcuts.map(\.text)) / \(got.problems)")
+    }
+}
+check("Swift list reading matches the table", wrongLists.isEmpty, wrongLists.isEmpty ? "\(lists.count) cases" : wrongLists.joined(separator: "; "))
 
 print("shortcut suite (Swift): \(failures) failing")
 exit(failures == 0 ? 0 : 1)

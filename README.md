@@ -295,9 +295,18 @@ The keys are `⌘⇧;` unless `windowclip quick --shortcut <keys>` says otherwis
 (`"shortcut"` in `quick-record.json`, e.g. `cmd+;` or `ctrl+opt+k`): modifiers
 `cmd`, `ctrl`, `opt`, `shift`, then one key (a–z, 0–9, `; ' , . / [ ] \ - =`, the backtick,
 `space`, `f1`–`f20`, named by their US-keyboard position). It needs `cmd`, `ctrl`
-or `opt`; `esc` and `⌥⌘R` are refused. The app reads it at launch. A value it
-can't use, written by hand, falls back to `⌘⇧;`, and the log, `state.json` and
-`windowclip doctor` say why; the log also says when the keys are a system
+or `opt`, except `f13`–`f20`, which can go alone. Ordinary keyboards don't type
+those keys and apps don't use them; Stream Deck buttons and macros send them.
+`esc` and `⌥⌘R` are refused.
+
+For more than one shortcut, give `--shortcut` once for each (`--shortcut 'cmd+;'
+--shortcut f19`), or a list in the file (`"shortcut": ["cmd+;", "f19"]`). Any of
+them starts a take, and any of them stops it.
+
+The app reads the shortcut at launch. A hand-written value it can't use falls
+back to `⌘⇧;`. In a list, only that entry is skipped and the others still work;
+a list with no usable entry falls back to `⌘⇧;`. The log, `state.json` and
+`windowclip doctor` say why. The log also says when the keys are a system
 shortcut, and gives the error when another app holds them. An app that takes its
 keys through an event tap can hold them without the registration failing, so free
 the keys in that app first.
