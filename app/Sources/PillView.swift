@@ -26,6 +26,9 @@ func formatClock(_ seconds: TimeInterval) -> String {
 }
 
 struct PillView: View {
+    /// The after-stop result when the command failed and only the path was copied.
+    static let pathOnlyStatus = "Copied path only"
+
     let state: PillState
     /// Who started this session. An agent-initiated recording must be obviously
     /// not-user-initiated at a glance — that visibility is the precondition for
@@ -90,16 +93,16 @@ struct PillView: View {
                     .frame(width: 1, height: 14)
                     .pillRowItem()
                 if let mic {
-                    MicSegment(mic: mic, freeze: freezeAnimation)
+                    MicSegment(mic: mic, freeze: freezeAnimation, escapeArmed: escapeArmed)
                     Rectangle()
                         .fill(Theme.divider)
                         .frame(width: 1, height: 14)
                         .pillRowItem()
                 }
                 StopButton(action: onStop)
-                if escapeArmed {
+                if escapeArmed, mic == nil {
                     HintRow(leading: nil, key: "esc", trailing: "again to cancel")
-                } else if showsEscapeHint {
+                } else if showsEscapeHint, !escapeArmed {
                     HintRow(leading: "or", key: "esc", trailing: nil)
                 }
 
@@ -120,15 +123,22 @@ struct PillView: View {
                     .opticallyCentered(Theme.labelNSFont)
 
             case let .finishing(url, duration, status, done):
-                if done {
+                let failed = done && status == Self.pathOnlyStatus
+                if failed {
+                    FailedMark()
+                } else if done {
                     SavedCheck()
                 } else {
-                    ProgressView().controlSize(.small).pillRowItem()
+                    ProgressView()
+                        .controlSize(.small)
+                        .environment(\.colorScheme, .dark)
+                        .pillRowItem()
                 }
                 SavedLabel(
                     url: url,
                     duration: duration,
                     forceHover: forceHover,
+                    escapeArmed: escapeArmed,
                     onReveal: onReveal
                 )
                 Rectangle()
@@ -137,11 +147,8 @@ struct PillView: View {
                     .pillRowItem()
                 Text(status)
                     .font(Theme.labelFont)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(failed ? Theme.warnAmber.opacity(0.85) : Theme.textSecondary)
                     .opticallyCentered(Theme.labelNSFont)
-                if escapeArmed {
-                    HintRow(leading: nil, key: "esc", trailing: "again to cancel")
-                }
             }
         }
         .padding(.horizontal, Theme.pillHPadding)
@@ -252,7 +259,11 @@ private struct SavedLabel: View {
     let url: URL
     let duration: TimeInterval
     let forceHover: Bool
+    var escapeArmed = false
     let onReveal: (URL) -> Void
+
+    private static let nameSlot: CGFloat = 170
+    private static let hintWords = "cancel"
 
     @State private var hovering = false
 
@@ -264,10 +275,15 @@ private struct SavedLabel: View {
                 .font(Theme.labelFont)
                 .foregroundStyle(Color.white.opacity(0.85))
 
-            Text(url.lastPathComponent)
-                .font(Theme.elapsedFont)
-                .foregroundStyle(Color.white.opacity(isHot ? 0.95 : 0.5))
-                .underline(isHot)
+            FadedName(
+                name: url.lastPathComponent,
+                slot: Self.nameSlot,
+                cover: escapeArmed ? EscapeHint.width(Self.hintWords) : 0,
+                isHot: isHot
+            )
+            .overlay(alignment: .trailing) {
+                if escapeArmed { EscapeHint(words: Self.hintWords) }
+            }
                 // A tight text frame is a mean click target; pad it out without
                 // disturbing the shared baseline.
                 .padding(.vertical, 4)
@@ -296,6 +312,54 @@ private struct SavedLabel: View {
                 hovering = false
             }
         }
+    }
+}
+
+/// A filename cut to a fixed slot, its right edge fading into the pill, so a
+/// long name can't stretch the capsule and something can sit on that edge.
+private struct FadedName: View {
+    let name: String
+    let slot: CGFloat
+    /// Width kept clear at the right edge for something drawn over it.
+    let cover: CGFloat
+    let isHot: Bool
+
+    private static let edge: CGFloat = 28
+
+    var body: some View {
+        let full = (name as NSString).size(withAttributes: [.font: Theme.elapsedNSFont]).width.rounded(.up)
+        let width = min(full, slot)
+        let fade = min(width, cover > 0 ? cover + Self.edge : (full > slot ? Self.edge : 0))
+        Text(name)
+            .font(Theme.elapsedFont)
+            .foregroundStyle(Color.white.opacity(isHot ? 0.95 : 0.5))
+            .underline(isHot)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: width, alignment: .leading)
+            .clipped()
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: (width - fade) / width),
+                        .init(color: .clear, location: (width - (cover > 0 ? cover : 0)) / width),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            }
+    }
+}
+
+private struct FailedMark: View {
+    var body: some View {
+        Image(systemName: "exclamationmark.circle.fill")
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(Theme.textMuted)
+            .frame(width: 17, height: 17)
+            .pillRowItem()
     }
 }
 

@@ -172,6 +172,7 @@ final class PillController {
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.appearance = NSAppearance(named: .darkAqua)
         // We draw our own shadow inside the window so it can be tuned; the system
         // window shadow would trace the full (inflated) window rect.
         panel.hasShadow = false

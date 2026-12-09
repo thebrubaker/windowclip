@@ -112,14 +112,126 @@ struct Sheet: View {
     print("\(url.path)  \(image.width)x\(image.height)")
 }
 
-guard CommandLine.arguments.count == 2 else {
-    FileHandle.standardError.write(Data("usage: pill-render <out-dir>\n".utf8))
+// MARK: - State sheets: one image per group of states, a few pills each, sized
+// to read in a half-screen pane. Rendered through an offscreen NSHostingView in
+// the pill panel's dark appearance, because ImageRenderer can't draw the AppKit
+// spinner the Transcribing state uses.
+
+@MainActor func hosted(_ view: some View, dark: Bool) -> NSImage {
+    let host = NSHostingView(rootView: view.background(Backdrop(dark: dark)))
+    host.appearance = NSAppearance(named: .darkAqua)
+    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+    host.layoutSubtreeIfNeeded()
+    let size = host.bounds.size
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = size
+    host.cacheDisplay(in: host.bounds, to: rep)
+    let image = NSImage(size: size)
+    image.addRepresentation(rep)
+    return image
+}
+
+struct StateTile {
+    let title: String
+    let dark: NSImage
+    let light: NSImage
+    @MainActor init(_ title: String, _ view: PillView) {
+        self.title = title
+        dark = hosted(view, dark: true)
+        light = hosted(view, dark: false)
+    }
+}
+
+struct GroupSheet: View {
+    let heading: String
+    let tiles: [StateTile]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(white: 0.92))
+            ForEach(Array(tiles.enumerated()), id: \.offset) { _, tile in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tile.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(white: 0.75))
+                    Image(nsImage: tile.dark)
+                    Image(nsImage: tile.light)
+                }
+            }
+            Text("The faint tick just outside each end of the capsule is drawn by this offscreen renderer; the ImageRenderer sheets (30A) have none.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color(white: 0.55))
+                .frame(width: 300, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .background(Color(white: 0.08))
+    }
+}
+
+let take = URL(fileURLWithPath: "/Users/joel/Windowclip/2026-12-07/feedback-2026-12-07-134032.mp4")
+let plainTake = URL(fileURLWithPath: "/Users/joel/Desktop/recording-2026-12-07-134032.mp4")
+let takeLength: TimeInterval = 92.77
+let speakingLevels: [Double] = [-64, -58, -47, -41, -38, -44, -52, -40, -36, -39, -46, -55, -43, -37, -41]
+let quietLevels: [Double] = [-50, -57, -63, -66, -65, -67, -66, -64, -66, -67, -65, -66, -66, -64, -66]
+
+@MainActor func pill(_ state: PillState, mic: PillMic? = nil, escArmed: Bool = false) -> PillView {
+    PillView(state: state, showsEscapeHint: false, freezeAnimation: true, mic: mic, escapeArmed: escArmed)
+}
+
+@MainActor func after(_ status: String, done: Bool = true, escArmed: Bool = false) -> PillView {
+    pill(.finishing(url: take, duration: takeLength, status: status, done: done), escArmed: escArmed)
+}
+
+@MainActor func groups(_ code: String) -> [(String, GroupSheet)] {
+    [
+        ("\(code)A-recording", GroupSheet(heading: "\(code)A  Recording", tiles: [
+            StateTile("1  Speaking", pill(.recording(elapsed: 12), mic: mic(.live, levels: speakingLevels))),
+            StateTile("2  Quiet between words", pill(.recording(elapsed: 14), mic: mic(.live, levels: quietLevels))),
+            StateTile("3  After one Esc: a second within 1.5 s throws the take away",
+                      pill(.recording(elapsed: 12), mic: mic(.live, levels: speakingLevels), escArmed: true)),
+        ])),
+        ("\(code)B-mic-warnings", GroupSheet(heading: "\(code)B  Mic warnings", tiles: [
+            StateTile("1  No sound: below -80 dBFS for 3 s", pill(.recording(elapsed: 31), mic: mic(.silent))),
+            StateTile("2  No mic: none could be opened", pill(.recording(elapsed: 3), mic: mic(.none(reason: "Cannot use USB MIC/INPUT Adapter"), name: nil))),
+            StateTile("3  Mic lost mid-take", pill(.recording(elapsed: 47), mic: mic(.lost(reason: "USB MIC/INPUT Adapter disconnected")))),
+        ])),
+        ("\(code)C-transcribing", GroupSheet(heading: "\(code)C  After Stop: transcribing", tiles: [
+            StateTile("1  Transcribing", after("Transcribing…", done: false)),
+            StateTile("2  After one Esc while transcribing", after("Transcribing…", done: false, escArmed: true)),
+            StateTile("3  Pasted into the app in front", after("Pasted")),
+        ])),
+        ("\(code)D-results", GroupSheet(heading: "\(code)D  After Stop: the other results", tiles: [
+            StateTile("1  Copied (also a take with no after-stop command)", after("Copied")),
+            StateTile("2  Sent to Assistant: the command delivered the text itself", after("Sent to Assistant")),
+            StateTile("3  Copied path only: the command failed", after(PillView.pathOnlyStatus)),
+        ])),
+        ("\(code)E-plain-take", GroupSheet(heading: "\(code)E  A plain (not quick) take", tiles: [
+            StateTile("1  Saved", pill(.saved(url: plainTake, duration: 42))),
+            StateTile("2  Saved, pointer on the filename", PillView(state: .saved(url: plainTake, duration: 42), showsEscapeHint: false, freezeAnimation: true, forceHover: true)),
+        ])),
+    ]
+}
+
+let args = CommandLine.arguments
+guard args.count == 2 || (args.count == 4 && args[2] == "states") else {
+    FileHandle.standardError.write(Data("usage: pill-render <out-dir> [states <code>]\n".utf8))
     exit(64)
 }
-let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let out = URL(fileURLWithPath: args[1], isDirectory: true)
 do {
     try MainActor.assumeIsolated {
+        _ = NSApplication.shared
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        if args.count == 4 {
+            for (name, sheet) in groups(args[3]) {
+                try write(sheet, to: out.appendingPathComponent("\(name).png"))
+            }
+            return
+        }
         let all = shots()
         for shot in all {
             try write(OnBackdrop(pill: shot.view, dark: true), to: out.appendingPathComponent("\(shot.slug).png"))
