@@ -60,6 +60,8 @@ enum Doctor {
             out["next"] = predictNext(support: paths.support)
         }
         out["quickRecord"] = QuickRecordSettings.load(from: paths.support.appendingPathComponent("quick-record.json")).payload
+        out["retention"] = QuickRetention.report(support: paths.support,
+                                                 keepVideosDays: (out["quickRecord"] as? [String: Any])?["keepVideosDays"] as? Double)
         out["recents"] = recents(paths.support.appendingPathComponent("recents.json"))
         out["background"] = json(paths.support.appendingPathComponent("background.json")) ?? NSNull()
         out["recorder"] = recorder(paths.bundle.appendingPathComponent("Contents/MacOS/recorder"))
@@ -198,8 +200,10 @@ enum Doctor {
         let paste = r["autoPaste"] as? [String: Any] ?? [:]
         let unpasted = paste["on"] as? Bool == true && paste["accessibility"] as? String == "not granted"
             ? "; quick takes are copied, not pasted: Accessibility not granted" : ""
+        let keep = ((r["retention"] as? [String: Any])?["keepVideosDays"] as? Double)
+            .map { "; quick-take videos are deleted after \(QuickRetention.format($0)) day(s), transcripts kept" } ?? ""
         return "\(r["identity"] ?? "?") is \(r["phase"] ?? "?"); next take → \(next["output"] ?? "?") (from: \(next["outputFrom"] ?? "?")), "
-            + "background \(next["background"] ?? "?") (from: \(next["backgroundFrom"] ?? "?")); \(mode)\(stale)\(unpasted)"
+            + "background \(next["background"] ?? "?") (from: \(next["backgroundFrom"] ?? "?")); \(mode)\(stale)\(unpasted)\(keep)"
     }
 }
 

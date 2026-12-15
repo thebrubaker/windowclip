@@ -180,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.write("app", "could not register ⌥⌘R — another app is probably holding it")
         }
         session.effects = .live(pastes: identity.pastes)
+        session.effects.keep = { QuickRetention.keep($0) }
+        QuickRetention.start()
         registerQuickRecord(session: session, identity: identity)
 
         installStatusItem()

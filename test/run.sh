@@ -6,6 +6,7 @@
 #   doctor    --doctor and `windowclip doctor` on fixtures (PLAN.md part E)
 #   shortcut  the quick-take shortcut's Swift and TypeScript parsers on one table
 #   paste     auto-paste's ⌘V key per layout and its rule; posts nothing
+#   retention quick-take retention's ledger, checks and deletes, on scratch files
 #   clickzoom the Remotion render check; renders video, so only with --clickzoom,
 #             and on stella or legion-tower rather than the m3
 # Nothing here records a screen, launches the app or touches its socket.
@@ -36,6 +37,7 @@ run identity "$HERE/identity-suite/run.sh"
 run doctor "$HERE/doctor-suite/run.sh"
 run shortcut "$HERE/shortcut-suite/run.sh"
 run paste "$HERE/paste-suite/run.sh"
+run retention "$HERE/retention-suite/run.sh"
 if [[ $clickzoom == 1 ]]; then
   run clickzoom bash -c "cd '$REPO' && bun run test/run-tests.ts"
 fi

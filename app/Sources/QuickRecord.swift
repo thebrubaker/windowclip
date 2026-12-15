@@ -28,6 +28,9 @@ struct QuickRecordSettings: Equatable {
     var shortcuts = [QuickShortcut.standard]
     /// Why entries of the file's `"shortcut"` were not used, when they weren't.
     var shortcutProblems: [String] = []
+    /// Delete a quick take's video (and its events sidecar) this many days after it was
+    /// saved, keeping its transcript. Nil, the default: keep every video.
+    var keepVideosDays: Double?
 
     static let defaultMaxSide = 1920
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
@@ -57,6 +60,7 @@ struct QuickRecordSettings: Equatable {
         settings.events = json["events"] as? Bool ?? true
         settings.paste = json["paste"] as? Bool ?? true
         (settings.shortcuts, settings.shortcutProblems) = QuickShortcut.parseList(json["shortcut"])
+        settings.keepVideosDays = keepVideosDays(json["keepVideosDays"])
         return settings
     }
 
@@ -74,6 +78,13 @@ struct QuickRecordSettings: Equatable {
         }
     }
 
+    /// A positive number of days, fractions allowed. Anything else keeps every video.
+    static func keepVideosDays(_ value: Any?) -> Double? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, number.doubleValue > 0 else { return nil }
+        return number.doubleValue
+    }
+
     func outputURL(now: Date = Date()) -> URL {
         let day = Self.defaultHome.appendingPathComponent(dayStamp(now), isDirectory: true)
         return recordingURL(in: folder ?? day, prefix: prefix, now: now)
@@ -87,6 +98,7 @@ struct QuickRecordSettings: Equatable {
         p["events"] = events
         p["paste"] = paste
         p["shortcut"] = shortcuts.map(\.text).joined(separator: ", ")
+        p["keepVideosDays"] = keepVideosDays ?? NSNull()
         if !shortcutProblems.isEmpty { p["shortcutProblem"] = shortcutProblems.joined(separator: "; ") }
         return p
     }
@@ -95,6 +107,26 @@ struct QuickRecordSettings: Equatable {
 /// `<folder>/<stem>.events.jsonl`, beside the take it describes.
 func eventsSidecarURL(for video: URL) -> URL {
     video.deletingPathExtension().appendingPathExtension("events.jsonl")
+}
+
+/// `<folder>/<stem>.txt`: what the after-stop command printed for the take, kept after its video goes.
+func transcriptURL(for video: URL) -> URL {
+    video.deletingPathExtension().appendingPathExtension("txt")
+}
+
+/// Written whole or not at all, so a reader never sees half a transcript.
+func writeTranscript(_ text: String, for video: URL) throws -> URL {
+    let url = transcriptURL(for: video)
+    try Data((text.hasSuffix("\n") ? text : text + "\n").utf8).write(to: url, options: .atomic)
+    return url
+}
+
+/// A quick take whose transcript was written, handed to the retention ledger.
+struct KeptTake: Equatable {
+    var video: URL
+    var transcript: URL
+    var events: URL?
+    var savedAt: Date
 }
 
 func desktopDirectory() -> URL {
@@ -148,6 +180,9 @@ struct SessionEffects {
     var frontmostIsSelf: () -> Bool = { false }
     /// Set for a copy that never pastes, with the reason the log gives.
     var pasteRefusal: String?
+    /// Adds a quick take to the retention ledger. Inert by default, so a probe never
+    /// writes the app's own ledger.
+    var keep: (KeptTake) -> Void = { _ in }
 
     @MainActor static func live(pastes: Bool) -> SessionEffects {
         var effects = SessionEffects.basic

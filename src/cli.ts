@@ -353,7 +353,8 @@ Usage:
                    [--command <cmd> | --no-command]
                    [--max-side <px> | --max-side full]
                    [--events | --no-events] [--paste | --no-paste]
-                   [--shortcut <keys>] [--root <dir>]
+                   [--shortcut <keys>] [--keep-videos <days> | --keep-videos forever]
+                   [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
@@ -368,6 +369,13 @@ Usage:
                                     --no-events stops writing
                                     <video>.events.jsonl (cursor path, clicks
                                     and scrolls, never keys) beside each take.
+                                    With a command, what it printed is kept
+                                    beside the take as <video>.txt.
+                                    --keep-videos deletes a take's video and
+                                    events file that many days after it was
+                                    saved, keeping its .txt (default forever).
+                                    Only takes this app transcribed are ever
+                                    deleted, and none another process has open.
                                     --no-paste leaves the text on the
                                     clipboard instead of pasting it into the
                                     app in front (pasting needs Accessibility).
@@ -821,6 +829,16 @@ function runQuick(rest: string[]): never {
     else if (a === "--no-paste") change.paste = false;
     else if (a === "--events") change.events = true;
     else if (a === "--no-events") change.events = false;
+    else if (a === "--keep-videos") {
+      const v = value();
+      const n = Number(v);
+      if (v === "forever") change.keepVideosDays = null;
+      else if (v.trim() !== "" && Number.isFinite(n) && n > 0) change.keepVideosDays = n;
+      else {
+        console.error(`[windowclip] --keep-videos takes a number of days above 0, or "forever"`);
+        process.exit(64);
+      }
+    }
     else if (a === "--max-side") {
       const v = value();
       const n = Number(v);
@@ -839,7 +857,7 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, paste: true, shortcut: DEFAULT_SHORTCUT, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, paste: true, shortcut: DEFAULT_SHORTCUT, keepVideosDays: null, ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
@@ -880,6 +898,35 @@ function runDoctor(rest: string[]): never {
   process.exit(0);
 }
 
+/** Twin of QuickRecordSettings.keepVideosDays: a positive number of days, else keep every video. */
+function keepVideosDays(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Twin of QuickRetention.report: the retention ledger, read only. */
+function retentionReport(support: string, days: number | null): Record<string, unknown> {
+  const ledger = resolve(support, "quick-takes.jsonl");
+  const saved: number[] = [];
+  let unreadableLines = 0;
+  const text = existsSync(ledger) ? readFileSync(ledger, "utf8") : "";
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const entry = JSON.parse(line) as { savedAt?: unknown };
+      if (typeof entry.savedAt === "number") saved.push(entry.savedAt);
+      else unreadableLines++;
+    } catch {
+      unreadableLines++;
+    }
+  }
+  const now = Date.now() / 1000;
+  return {
+    keepVideosDays: days, ledger, takes: saved.length, unreadableLines,
+    ...(saved.length ? { oldestSavedAt: new Date(Math.min(...saved) * 1000).toISOString() } : {}),
+    ...(days !== null ? { dueByAge: saved.filter((t) => now - t >= days * 86_400).length } : {}),
+  };
+}
+
 /** What quick-record.json asks for, read the way the app reads it (shortcut included). */
 function quickRecordReport(support: string): Record<string, unknown> {
   const file = (readJSON(resolve(support, "quick-record.json")) as Record<string, unknown> | undefined) ?? {};
@@ -887,7 +934,7 @@ function quickRecordReport(support: string): Record<string, unknown> {
   const shortcutProblem = problems.length ? problems.join("; ") : undefined;
   return {
     enabled: file.enabled === true, events: file.events !== false, paste: file.paste !== false, shortcut: shortcuts.join(", "),
-    takesGoTo: quickTakesGoTo(file.folder),
+    takesGoTo: quickTakesGoTo(file.folder), keepVideosDays: keepVideosDays(file.keepVideosDays),
     ...(shortcutProblem ? { shortcutProblem } : {}),
   };
 }
@@ -927,6 +974,7 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
 
   const recents = (readJSON(resolve(support, "recents.json")) as { path: string }[] | undefined) ?? [];
   report.quickRecord = quickRecordReport(support);
+  report.retention = retentionReport(support, (report.quickRecord as { keepVideosDays: number | null }).keepVideosDays);
   report.recents = { count: recents.length, ...(recents[0] ? { newest: recents[0].path, newestExists: existsSync(recents[0].path) } : {}) };
   report.background = readJSON(resolve(support, "background.json")) ?? null;
 
@@ -947,7 +995,7 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
   const tcc = sh("/usr/bin/sqlite3", ["-readonly", "-separator", "=", "/Library/Application Support/com.apple.TCC/TCC.db",
     `select service, auth_value from access where client = '${IDENTITY.bundleId}'`]);
   report.tcc = tcc.status === 0 ? tcc.out.split("\n").filter(Boolean) : "unreadable (needs Full Disk Access)";
-  const quick = report.quickRecord as { enabled: boolean; paste: boolean };
+  const quick = report.quickRecord as { enabled: boolean; paste: boolean; keepVideosDays: number | null };
   report.autoPaste = {
     on: quick.enabled && quick.paste,
     accessibility: Array.isArray(report.tcc) ? (report.tcc.includes("kTCCServiceAccessibility=2") ? "granted" : "not granted") : "unknown",
@@ -957,7 +1005,8 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
   report.summary = `${IDENTITY_KIND} is ${report.phase}; next take → ${next.output} (from: ${next.outputFrom}), ` +
     `background ${next.background} (from: ${next.backgroundFrom}); predicted from files (${why})` +
     (st.reason ? `; stale state.json: ${st.reason}` : "") +
-    (report.autoPaste.on && report.autoPaste.accessibility === "not granted" ? "; quick takes are copied, not pasted: Accessibility not granted" : "");
+    (report.autoPaste.on && report.autoPaste.accessibility === "not granted" ? "; quick takes are copied, not pasted: Accessibility not granted" : "") +
+    (quick.keepVideosDays !== null ? `; quick-take videos are deleted after ${quick.keepVideosDays} day(s), transcripts kept` : "");
   return report;
 }
 

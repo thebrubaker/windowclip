@@ -650,6 +650,7 @@ final class SessionController {
                 return self.trashCancelled(take: take, output: output)
             }
             RecentRecordings.shared.record(output)
+            self.keepTranscript(take: take, output: output, command: command, outcome: outcome)
             self.effects.copy(outcome.text)
             if !outcome.ok { self.effects.play(.failed) }
             Log.write("quick", "take \(take): clipboard ← \(outcome.ok ? "ok" : "fallback"): \(outcome.detail)")
@@ -676,6 +677,24 @@ final class SessionController {
                 Log.write("quick", "take \(take): not pasted: \(reason)")
             }
             self.showQuickDone(take: take, output: output, duration: duration, status: copied)
+        }
+    }
+
+    /// What the command printed goes beside the take as `<stem>.txt`, and the take joins the
+    /// retention ledger. A take with no transcript never joins it, so its video is never deleted.
+    private func keepTranscript(take: Int, output: URL, command: String?, outcome: AfterStopRunner.Outcome) {
+        guard command != nil else { return }
+        guard outcome.ok else {
+            return Log.write("quick", "take \(take): no transcript kept (\(outcome.detail)); its video stays")
+        }
+        do {
+            let transcript = try writeTranscript(outcome.text, for: output)
+            let events = eventsSidecarURL(for: output)
+            Log.write("quick", "take \(take): transcript → \(transcript.path)")
+            effects.keep(KeptTake(video: output, transcript: transcript,
+                                  events: FileManager.default.fileExists(atPath: events.path) ? events : nil, savedAt: Date()))
+        } catch {
+            Log.write("quick", "take \(take): could not write its transcript, so its video stays: \(error.localizedDescription)")
         }
     }
 
