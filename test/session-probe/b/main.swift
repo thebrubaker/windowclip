@@ -40,6 +40,7 @@ import Foundation
     quickCasesB(s, scratch: scratch)
     micCasesB(s, pill: pill, scratch: scratch)
     eventsCasesB(s, scratch: scratch)
+    retentionCasesB(s, scratch: scratch)
     homeCasesB(s, scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
