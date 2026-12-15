@@ -7,7 +7,7 @@ if [[ -p /dev/stdin ]]; then stdin=pipe; else stdin=other; fi
 sidecar="${out%.*}.events.jsonl"
 trap 'mv "$partial" "$out"; [[ "${RECORDER_EVENTS:-}" == 1 ]] && echo "events of take $$" > "$sidecar"; exit 0' TERM
 trap 'rm -f "$partial"; exit 2' USR2
-trap 'echo windowclip:capturing; echo "take $$ max=${RECORDER_MAX_SIDE:-none} events=${RECORDER_EVENTS:-none} stdin=$stdin" > "$partial"' USR1
+trap 'echo windowclip:capturing; echo "take $$ max=${RECORDER_MAX_SIDE:-none} events=${RECORDER_EVENTS:-none} stdin=$stdin codec=${RECORDER_CODEC:-none} keyframe=${RECORDER_KEYFRAME_S:-none}" > "$partial"' USR1
 # STANDIN_MIC: mic and level lines to print during warm-up, separated by "|".
 if [[ -n "${STANDIN_MIC:-}" ]]; then
   IFS='|' read -ra mic_lines <<< "$STANDIN_MIC"

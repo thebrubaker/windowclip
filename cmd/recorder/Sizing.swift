@@ -29,6 +29,15 @@ func displayOutputSize(pixelWidth: Int, pixelHeight: Int, maxSide: Int? = nil,
     return hardwareAccepts(native.width, native.height) ? native : fit(min(DISPLAY_FALLBACK_W, side), min(DISPLAY_FALLBACK_H, side))
 }
 
+enum VideoCodec: String { case h264, hevc }
+
+/// HEVC only where this machine encodes it in hardware at that size: a software
+/// encoder drops frames at 30 fps, so the take falls back to H.264.
+func videoCodec(requested: VideoCodec, width: Int, height: Int,
+                hardwareAccepts: (VideoCodec, Int, Int) -> Bool) -> VideoCodec {
+    requested == .hevc && !hardwareAccepts(.hevc, width, height) ? .h264 : requested
+}
+
 func displayBitrate(width: Int, height: Int) -> Int {
     let perPixel = Double(WINDOW_BITRATE) / Double(OUTPUT_W * OUTPUT_H)
     return min(DISPLAY_MAX_BITRATE, Int(perPixel * Double(width * height)))

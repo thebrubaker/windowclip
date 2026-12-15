@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
+import VideoToolbox
 
 /// The take gate. Capture may be running (warming SCK, CoreAudio, the encoder)
 /// while this is still shut; frames that arrive before it opens are dropped
@@ -87,18 +88,21 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
     private var takeCompleteFired = false
     private var sessionStartSeconds: Double = 0
 
-    init(outputURL: URL, outputW: Int, outputH: Int, bitrate: Int, withAudio: Bool, composer: Composer) throws {
+    init(outputURL: URL, outputW: Int, outputH: Int, bitrate: Int, codec: VideoCodec = .h264, keyframeSeconds: Double? = nil,
+         withAudio: Bool, composer: Composer) throws {
         self.writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
         self.composer = composer
 
+        var compression: [String: Any] = [
+            AVVideoAverageBitRateKey: bitrate,
+            AVVideoProfileLevelKey: codec == .hevc ? kVTProfileLevel_HEVC_Main_AutoLevel as String : AVVideoProfileLevelH264HighAutoLevel,
+        ]
+        if let keyframeSeconds { compression[AVVideoMaxKeyFrameIntervalDurationKey] = keyframeSeconds }
         let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: codec == .hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
             AVVideoWidthKey: outputW,
             AVVideoHeightKey: outputH,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitrate,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            ],
+            AVVideoCompressionPropertiesKey: compression,
         ]
         self.videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         self.videoInput.expectsMediaDataInRealTime = true

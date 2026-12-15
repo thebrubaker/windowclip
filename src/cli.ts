@@ -354,7 +354,7 @@ Usage:
                    [--max-side <px> | --max-side full]
                    [--events | --no-events] [--paste | --no-paste]
                    [--shortcut <keys>] [--keep-videos <days> | --keep-videos forever]
-                   [--root <dir>]
+                   [--codec h264|hevc] [--root <dir>]
                                     print or change quick record (⌘⇧;): a
                                     whole-screen take with no countdown; after
                                     it's saved the clipboard gets the path, or
@@ -376,6 +376,10 @@ Usage:
                                     saved, keeping its .txt (default forever).
                                     Only takes this app transcribed are ever
                                     deleted, and none another process has open.
+                                    --codec hevc makes smaller files where
+                                    this Mac encodes HEVC in hardware (H.264
+                                    otherwise, the default); either way a
+                                    keyframe every 10 s.
                                     --no-paste leaves the text on the
                                     clipboard instead of pasting it into the
                                     app in front (pasting needs Accessibility).
@@ -839,6 +843,14 @@ function runQuick(rest: string[]): never {
         process.exit(64);
       }
     }
+    else if (a === "--codec") {
+      const v = value();
+      if (v === "h264" || v === "hevc") change.codec = v;
+      else {
+        console.error(`[windowclip] --codec takes h264 or hevc`);
+        process.exit(64);
+      }
+    }
     else if (a === "--max-side") {
       const v = value();
       const n = Number(v);
@@ -857,7 +869,7 @@ function runQuick(rest: string[]): never {
   }
   const file = resolve(root, "quick-record.json");
   const current = (readJSON(file) as Record<string, unknown> | undefined) ?? {};
-  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, paste: true, shortcut: DEFAULT_SHORTCUT, keepVideosDays: null, ...current, ...change };
+  const next = { enabled: false, folder: null, prefix: "recording-", command: null, maxSide: 1920, events: true, paste: true, shortcut: DEFAULT_SHORTCUT, keepVideosDays: null, codec: "h264", ...current, ...change };
   if (Object.keys(change).length > 0) {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
@@ -935,6 +947,7 @@ function quickRecordReport(support: string): Record<string, unknown> {
   return {
     enabled: file.enabled === true, events: file.events !== false, paste: file.paste !== false, shortcut: shortcuts.join(", "),
     takesGoTo: quickTakesGoTo(file.folder), keepVideosDays: keepVideosDays(file.keepVideosDays),
+    codec: file.codec === "hevc" ? "hevc" : "h264",
     ...(shortcutProblem ? { shortcutProblem } : {}),
   };
 }

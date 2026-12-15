@@ -243,7 +243,7 @@ func syntheticWindowSetup(width: Int, height: Int) async throws -> CaptureSetup 
 }
 
 func syntheticDisplaySetup(width: Int, height: Int) throws -> CaptureSetup {
-    let (outW, outH) = displayOutputSize(pixelWidth: width, pixelHeight: height, maxSide: displayMaxSide, hardwareAccepts: hardwareEncoderAccepts)
+    let (outW, outH) = displayOutputSize(pixelWidth: width, pixelHeight: height, maxSide: displayMaxSide, hardwareAccepts: { hardwareEncoderAccepts(.h264, width: $0, height: $1) })
     writeDiagnostic(Data("recorder: target synthetic display \(width)x\(height) px\n".utf8))
     let composer = try displayComposer(outW: outW, outH: outH)
     return CaptureSetup(makeSource: { try SyntheticSource(width: outW, height: outH, recorder: $0, queue: $1) },
@@ -265,7 +265,7 @@ func displayCaptureSetup(displayID: CGDirectDisplayID, content: SCShareableConte
 
     let pixelW = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())
     let pixelH = Int((filter.contentRect.height * CGFloat(filter.pointPixelScale)).rounded())
-    let (outW, outH) = displayOutputSize(pixelWidth: pixelW, pixelHeight: pixelH, maxSide: displayMaxSide, hardwareAccepts: hardwareEncoderAccepts)
+    let (outW, outH) = displayOutputSize(pixelWidth: pixelW, pixelHeight: pixelH, maxSide: displayMaxSide, hardwareAccepts: { hardwareEncoderAccepts(.h264, width: $0, height: $1) })
     writeDiagnostic(Data("recorder: target display \(displayID) — \(pixelW)x\(pixelH) px\(excluded.isEmpty ? "" : ", excluding pid \(excluded[0].processID) \(excluded[0].applicationName)")\n".utf8))
 
     let config = SCStreamConfiguration()
@@ -288,20 +288,23 @@ func displayComposer(outW: Int, outH: Int) throws -> Composer {
     return try Composer(outputW: outW, outputH: outH, layout: .passthrough, background: black)
 }
 
-func hardwareEncoderAccepts(width: Int, height: Int) -> Bool {
+func hardwareEncoderAccepts(_ codec: VideoCodec, width: Int, height: Int) -> Bool {
     var session: VTCompressionSession?
-    let created = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264,
+    let codecType = codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
+    let created = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: codecType,
                                              encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
                                              outputCallback: nil, refcon: nil, compressionSessionOut: &session)
     guard created == noErr, let session else { return false }
     defer { VTCompressionSessionInvalidate(session) }
-    VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_High_AutoLevel)
+    VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel,
+                         value: codec == .hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
     guard VTCompressionSessionPrepareToEncodeFrames(session) == noErr else { return false }
     var hardware: CFTypeRef?
     VTSessionCopyProperty(session, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, allocator: nil, valueOut: &hardware)
     let accepted = (hardware as? Bool) == true
     if !accepted {
-        writeDiagnostic(Data("recorder: no hardware H.264 encoder for \(width)x\(height), stepping down to fit \(DISPLAY_FALLBACK_W)x\(DISPLAY_FALLBACK_H)\n".utf8))
+        let next = codec == .hevc ? "using H.264" : "stepping down to fit \(DISPLAY_FALLBACK_W)x\(DISPLAY_FALLBACK_H)"
+        writeDiagnostic(Data("recorder: no hardware \(codec == .hevc ? "HEVC" : "H.264") encoder for \(width)x\(height), \(next)\n".utf8))
     }
     return accepted
 }

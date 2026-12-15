@@ -282,6 +282,11 @@ with the bitrate scaled to match (12 Mbps target). `windowclip quick --max-side
 <px>` changes it, and `--max-side full` records the display's own pixels; it is
 the `maxSide` key in `quick-record.json` (`0` or `null` also mean full) and
 applies from the next `⌘⇧;`, no restart. Every other take keeps full resolution.
+Quick takes also put a keyframe only every 10 seconds instead of about every
+second, which makes them about half the size; the rare frame grab costs a little
+more. `windowclip quick --codec hevc` (`"codec": "hevc"`) records them in HEVC
+instead of H.264 where the Mac encodes HEVC in hardware, and in H.264 where it
+doesn't. Window, ⌥⌘R and CLI takes keep H.264 with its usual keyframes.
 
 Each quick take also gets `<video>.events.jsonl` beside it: where the cursor was
 (polled 60 times a second, in the video's own pixels), and every click and

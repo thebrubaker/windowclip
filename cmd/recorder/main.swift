@@ -10,7 +10,7 @@
 // window's actual rounded-rect alpha as the camera-shaped mask, and outputs
 // a normal opaque MP4 ready to share.
 //
-// Output: MP4 (H.264 video + AAC audio).
+// Output: MP4 (H.264 or HEVC video + AAC audio).
 //
 // Usage: recorder <target> <durationSeconds> <outputPath>
 //   <target> is a CGWindowID, or display:<CGDirectDisplayID>, or display:main
@@ -37,6 +37,12 @@
 //                              is at most n pixels, asked of ScreenCaptureKit
 //                              as well as the encoder (the app sets it for ⌘⇧;
 //                              quick takes). Unset: the display's own size.
+//   RECORDER_CODEC=h264|hevc — the video codec (default h264). HEVC only where
+//                              this Mac encodes it in hardware at the output
+//                              size; otherwise H.264, with a line saying so
+//   RECORDER_KEYFRAME_S=<s>  — at most this many seconds between keyframes.
+//                              Unset: the encoder's own (about 1 s). The app
+//                              sets both for ⌘⇧; quick takes only
 //   RECORDER_EVENTS=1        — display targets only: write <stem>.events.jsonl
 //                              beside the take once it is saved (cursor polled
 //                              at 60 Hz; clicks and scrolls read from stdin as
@@ -154,6 +160,22 @@ let displayMaxSide: Int? = {
     }
     return n
 }()
+let requestedCodec: VideoCodec = {
+    guard let raw = ProcessInfo.processInfo.environment["RECORDER_CODEC"], !raw.isEmpty else { return .h264 }
+    guard let codec = VideoCodec(rawValue: raw) else {
+        writeDiagnostic(Data("recorder: RECORDER_CODEC must be h264 or hevc\n".utf8))
+        exit(64)
+    }
+    return codec
+}()
+let keyframeSeconds: Double? = {
+    guard let raw = ProcessInfo.processInfo.environment["RECORDER_KEYFRAME_S"], !raw.isEmpty else { return nil }
+    guard let s = Double(raw), s.isFinite, s > 0 else {
+        writeDiagnostic(Data("recorder: RECORDER_KEYFRAME_S must be a number of seconds above 0\n".utf8))
+        exit(64)
+    }
+    return s
+}()
 /// Controller mode: hold the take until SIGUSR1, and report lifecycle on stdout.
 /// Off by default so the direct/headless contract (and its stdout) is unchanged.
 let handshake = ProcessInfo.processInfo.environment["RECORDER_HANDSHAKE"] == "1"
@@ -221,7 +243,11 @@ func run() async throws {
     let outW = setup.outW
     let outH = setup.outH
 
-    let recorder = try Recorder(outputURL: partialURL, outputW: outW, outputH: outH, bitrate: setup.bitrate, withAudio: captureAudio, composer: setup.composer)
+    let codec = videoCodec(requested: requestedCodec, width: outW, height: outH,
+                           hardwareAccepts: { hardwareEncoderAccepts($0, width: $1, height: $2) })
+    writeDiagnostic(Data("recorder: video \(codec.rawValue), keyframe every \(keyframeSeconds.map { "\($0.formatted()) s" } ?? "encoder default")\n".utf8))
+    let recorder = try Recorder(outputURL: partialURL, outputW: outW, outputH: outH, bitrate: setup.bitrate, codec: codec,
+                                keyframeSeconds: keyframeSeconds, withAudio: captureAudio, composer: setup.composer)
     recorder.events = makeEventLog(outW: outW, outH: outH)
 
     let videoQueue = DispatchQueue(label: "windowclip.recorder.video", qos: .userInteractive)

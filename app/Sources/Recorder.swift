@@ -11,6 +11,7 @@
 //   env RECORDER_MAX_SIDE=<px>, a quick take's longer side
 //   env RECORDER_EVENTS=1, a quick take's <stem>.events.jsonl; its clicks and
 //       scrolls arrive on the recorder's stdin from EventForwarder
+//   env RECORDER_CODEC, RECORDER_KEYFRAME_S, a quick take's encoding
 //   duration 0 = open-ended, stop with SIGTERM
 //   exit 0 saved, 1 failed, 2 discarded (SIGUSR2), 3 stopped before its first
 //       frame; if this app dies mid-take, the recorder saves the take itself
@@ -107,7 +108,8 @@ final class Recorder {
     /// session behind DIG-807). Spawning here — during the countdown — means
     /// that cost is paid inside a wait the user is already having, and `go()`
     /// can begin capture on a pipeline that is already hot.
-    func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil, events: Bool = false) throws {
+    func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil, events: Bool = false,
+                 encoding: TakeEncoding? = nil) throws {
         let binary = Self.binaryURL
         guard FileManager.default.isExecutableFile(atPath: binary.path) else {
             throw StartError.binaryMissing(binary.path)
@@ -126,6 +128,8 @@ final class Recorder {
         // Only a quick take asks for a smaller screen take; nothing inherited may.
         env["RECORDER_MAX_SIDE"] = maxSide.map(String.init)
         env["RECORDER_EVENTS"] = events ? "1" : nil
+        env["RECORDER_CODEC"] = encoding?.codec.rawValue
+        env["RECORDER_KEYFRAME_S"] = encoding.map { String($0.keyframeSeconds) }
         let input = events ? Pipe() : nil
         if let input { task.standardInput = input }
         if !AppIdentity.current.recordsMicrophone { env["RECORDER_NO_AUDIO"] = "1" }

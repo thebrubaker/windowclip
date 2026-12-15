@@ -60,6 +60,8 @@ struct SessionRequest {
     var events: Bool = false
     /// Paste the after-stop text into the app in front. Quick takes only.
     var paste: Bool = false
+    /// Nil: the recorder's own encoding. Quick takes only.
+    var encoding: TakeEncoding?
 
     static let human = SessionRequest()
 }
@@ -243,7 +245,7 @@ final class SessionController {
         let settings = quickSettings()
         let request = SessionRequest(source: .human, output: settings.outputURL(), quick: true,
                                      afterStopCommand: settings.command, maxSide: settings.maxSide, events: settings.events,
-                                     paste: settings.paste)
+                                     paste: settings.paste, encoding: settings.encoding)
         beginCountdown(for: .display(display), request: request)
     }
 
@@ -466,10 +468,11 @@ final class SessionController {
                 + " output=\(output.path) (from: \(plan.outputFrom.rawValue))"
                 + (target.isDisplay ? " background=none (screen take)" : " background=\(background?.id ?? "<mesh gradient>") (from: \(backgroundOrigin))")
                 + (request.maxSide.map { " maxSide=\($0)" } ?? "")
-                + (request.events ? " events=\(eventsSidecarURL(for: output).lastPathComponent)" : ""))
+                + (request.events ? " events=\(eventsSidecarURL(for: output).lastPathComponent)" : "")
+                + (request.encoding.map { " codec=\($0.codec.rawValue) keyframe=\($0.keyframeSeconds)s" } ?? ""))
             publishState()
             try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide,
-                                 events: request.events)
+                                 events: request.events, encoding: request.encoding)
         } catch {
             note("failed to start recorder: \(error.localizedDescription)")
             NSSound.beep()
@@ -869,6 +872,10 @@ final class SessionController {
             if self.request.quick { request["quick"] = true }
             if let maxSide = self.request.maxSide { request["maxSide"] = maxSide }
             if self.request.events { request["events"] = true }
+            if let encoding = self.request.encoding {
+                request["codec"] = encoding.codec.rawValue
+                request["keyframeSeconds"] = encoding.keyframeSeconds
+            }
             snapshot["request"] = request
         }
         snapshot["next"] = TakePlan.resolve(request: .human, isDisplay: false).payload

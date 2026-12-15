@@ -31,8 +31,12 @@ struct QuickRecordSettings: Equatable {
     /// Delete a quick take's video (and its events sidecar) this many days after it was
     /// saved, keeping its transcript. Nil, the default: keep every video.
     var keepVideosDays: Double?
+    /// The quick take's codec. H.264 unless the file says `"codec": "hevc"`; either
+    /// way with a keyframe every `keyframeSeconds`, since a quick take is read, not scrubbed.
+    var codec: TakeEncoding.Codec = .h264
 
     static let defaultMaxSide = 1920
+    static let keyframeSeconds = 10
     static var fileURL: URL { AppSupport.directory.appendingPathComponent("quick-record.json") }
 
     /// Tests point this at a scratch folder, so no probe makes a folder in the user's home.
@@ -61,6 +65,7 @@ struct QuickRecordSettings: Equatable {
         settings.paste = json["paste"] as? Bool ?? true
         (settings.shortcuts, settings.shortcutProblems) = QuickShortcut.parseList(json["shortcut"])
         settings.keepVideosDays = keepVideosDays(json["keepVideosDays"])
+        settings.codec = json["codec"] as? String == "hevc" ? .hevc : .h264
         return settings
     }
 
@@ -85,6 +90,8 @@ struct QuickRecordSettings: Equatable {
         return number.doubleValue
     }
 
+    var encoding: TakeEncoding { TakeEncoding(codec: codec, keyframeSeconds: Self.keyframeSeconds) }
+
     func outputURL(now: Date = Date()) -> URL {
         let day = Self.defaultHome.appendingPathComponent(dayStamp(now), isDirectory: true)
         return recordingURL(in: folder ?? day, prefix: prefix, now: now)
@@ -99,9 +106,18 @@ struct QuickRecordSettings: Equatable {
         p["paste"] = paste
         p["shortcut"] = shortcuts.map(\.text).joined(separator: ", ")
         p["keepVideosDays"] = keepVideosDays ?? NSNull()
+        p["codec"] = codec.rawValue
         if !shortcutProblems.isEmpty { p["shortcutProblem"] = shortcutProblems.joined(separator: "; ") }
         return p
     }
+}
+
+/// How the recorder encodes a take that asks for more than its defaults (H.264, the
+/// encoder's own ~1 s keyframes). Only quick takes do.
+struct TakeEncoding: Equatable {
+    enum Codec: String { case h264, hevc }
+    var codec: Codec
+    var keyframeSeconds: Int
 }
 
 /// `<folder>/<stem>.events.jsonl`, beside the take it describes.

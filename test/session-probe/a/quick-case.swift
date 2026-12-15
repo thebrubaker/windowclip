@@ -21,6 +21,16 @@ import Foundation
     check("quick-record.json maxSide: default 1920; a number; 0, null or \"full\" is full size; junk is the default",
           sides == [1920, 1920, 1280, nil, nil, nil, 1920, 1920], "\(sides.map { $0.map(String.init) ?? "full" })")
 
+    func codec(_ json: String) -> String {
+        try? Data(json.utf8).write(to: file)
+        return QuickRecordSettings.load(from: file).encoding.codec.rawValue
+    }
+    let codecs = [loaded.encoding.codec.rawValue, missing.encoding.codec.rawValue, codec(#"{"codec": "hevc"}"#),
+                  codec(#"{"codec": "h264"}"#), codec(#"{"codec": "HEVC"}"#), codec(#"{"codec": true}"#)]
+    check("quick-record.json codec: h264 unless it says \"hevc\"; keyframes every 10 s either way",
+          codecs == ["h264", "h264", "hevc", "h264", "h264", "h264"] && loaded.encoding.keyframeSeconds == 10,
+          "\(codecs) keyframe=\(loaded.encoding.keyframeSeconds)")
+
     var command: String? = standInCommand(scratch)
     let sink = quickSetup(s, scratch: scratch, command: { command })
     let folder = "\(scratch)/quick/"
@@ -36,6 +46,8 @@ import Foundation
             && pill.shownEscapeHints.last == false,
           "target=\(Recorder.targets.last ?? "-") output=\(take.output) bg=\(take.background)")
     check("quick take asks for the smaller size", Recorder.maxSides.last == .some(1920), "\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
+    check("quick take asks for H.264 with a keyframe every 10 s",
+          Recorder.encodings.last == .some(TakeEncoding(codec: .h264, keyframeSeconds: 10)), "\(Recorder.encodings.last.map { "\($0.map { "\($0)" } ?? "nil")" } ?? "-")")
     check("no sound when capture goes live: the pill shows it", sink.sounds.isEmpty, "\(sink.sounds)")
 
     pump(0.5); s.quickToggle(); pump(1.5)
@@ -52,9 +64,10 @@ import Foundation
     check("hotkey take after a quick take is a plain one",
           Recorder.targets.last == "\(w.id)" && after.output == Recorder.defaultPath && after.background == "/bg/1B.png"
             && pill.shownEscapeHints.last == true && sink.copies.count == 1 && sink.sounds.isEmpty
-            && Recorder.maxSides.last == .some(nil),
+            && Recorder.maxSides.last == .some(nil) && Recorder.encodings.last == .some(nil),
           "target=\(Recorder.targets.last ?? "-") output=\(after.output) bg=\(after.background) copies=\(sink.copies.count)"
-            + " maxSide=\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")")
+            + " maxSide=\(Recorder.maxSides.last.map { "\($0.map(String.init) ?? "nil")" } ?? "-")"
+            + " encoding=\(Recorder.encodings.last.map { "\($0.map { "\($0)" } ?? "nil")" } ?? "-")")
 
     func quickTake(_ label: String, _ cmd: String?, stopWith stop: (() -> Void)? = nil) -> (output: String, copy: String?, sound: String?) {
         command = cmd

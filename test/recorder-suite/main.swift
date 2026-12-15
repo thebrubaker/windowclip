@@ -246,6 +246,17 @@ func sizeMath() {
     }
     check("display bitrate is capped", displayBitrate(width: 4096, height: 2304) == DISPLAY_MAX_BITRATE,
           "\(displayBitrate(width: 4096, height: 2304))")
+    let hevcAt: (VideoCodec, Int, Int) -> Bool = { codec, w, _ in codec == .h264 || w <= 4096 }
+    let picks: [(VideoCodec, Int, (VideoCodec, Int, Int) -> Bool, String, VideoCodec)] = [
+        (.h264, 1920, hevcAt, "hardware HEVC", .h264),
+        (.hevc, 1920, hevcAt, "hardware HEVC", .hevc),
+        (.hevc, 1920, { codec, _, _ in codec == .h264 }, "no hardware HEVC", .h264),
+        (.hevc, 5120, hevcAt, "hardware HEVC up to 4096", .h264),
+    ]
+    for (asked, width, accepts, encoder, want) in picks {
+        let got = videoCodec(requested: asked, width: width, height: 1080, hardwareAccepts: accepts)
+        check("\(asked) asked at \(width) wide on \(encoder): \(want)", got == want, "\(got)")
+    }
     check("1080p display bitrate matches window", displayBitrate(width: 1920, height: 1080) == WINDOW_BITRATE,
           "\(displayBitrate(width: 1920, height: 1080))")
 }
@@ -340,6 +351,77 @@ func maxSide() throws {
     let bad = try Take("max-side-bad", target: "display:main", duration: 1, source: "synthetic:3840x2160", env: ["RECORDER_MAX_SIDE": "32"])
     let badStatus = bad.finish(timeout: 10)
     check("a max side under 64 is a usage error", badStatus == 64 && !fm.fileExists(atPath: bad.output), describe(badStatus))
+}
+
+/// The video track's codec fourcc and the times of its sync (key) frames, read sample by sample.
+func keyframeFacts(_ path: String) -> (codec: String, keyframes: [Double])? {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    let sem = DispatchSemaphore(value: 0)
+    var track: AVAssetTrack?
+    var codec = ""
+    Task {
+        track = try? await asset.loadTracks(withMediaType: .video).first
+        if let format = try? await track?.load(.formatDescriptions).first {
+            let fourcc = CMFormatDescriptionGetMediaSubType(format).bigEndian
+            codec = withUnsafeBytes(of: fourcc) { String(decoding: $0, as: UTF8.self) }
+        }
+        sem.signal()
+    }
+    sem.wait()
+    guard let track, let reader = try? AVAssetReader(asset: asset) else { return nil }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+    reader.add(output)
+    guard reader.startReading() else { return nil }
+    var keyframes: [Double] = []
+    while let sample = output.copyNextSampleBuffer() {
+        guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+        let notSync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false
+        if !notSync { keyframes.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds) }
+    }
+    return (codec, keyframes.sorted())
+}
+
+/// Plain takes keep the encoder's own ~1 s keyframes and H.264; RECORDER_CODEC and
+/// RECORDER_KEYFRAME_S, which the app sets for quick takes only, change them.
+func encoding() throws {
+    print("codec and keyframe interval")
+    let quick = ["RECORDER_KEYFRAME_S": "10"]
+    let plain = try Take("encoding-plain", target: "display:main", duration: 12, source: "synthetic:1280x720")
+    let h264 = try Take("encoding-h264-10", target: "display:main", duration: 12, source: "synthetic:1280x720",
+                        env: quick.merging(["RECORDER_CODEC": "h264"]) { $1 })
+    let hevc = try Take("encoding-hevc-10", target: "display:main", duration: 12, source: "synthetic:1280x720",
+                        env: quick.merging(["RECORDER_CODEC": "hevc"]) { $1 })
+    let takes = [plain, h264, hevc]
+    let status = takes.map { $0.finish(timeout: 30) }
+    let facts = takes.map { keyframeFacts($0.output) }
+    func gaps(_ k: [Double]) -> [Double] { zip(k.dropFirst(), k).map { $0 - $1 } }
+    func summary(_ i: Int) -> String {
+        guard let f = facts[i] else { return "\(describe(status[i])), unreadable" }
+        return "\(describe(status[i])), \(f.codec), \(f.keyframes.count) keyframes, gaps "
+            + gaps(f.keyframes).map { String(format: "%.2f", $0) }.joined(separator: " ")
+    }
+    let plainName = "plain take: H.264 with the encoder's ~1 s keyframes"
+    if let f = facts[0] {
+        let g = gaps(f.keyframes)
+        check(plainName, status[0] == 0 && f.codec == "avc1" && g.count >= 8 && g.allSatisfy { $0 > 0.5 && $0 < 1.5 }
+                && plain.stderr.contains("video h264, keyframe every encoder default"),
+              summary(0))
+    } else { check(plainName, false, summary(0)) }
+    for (i, want) in [(1, "avc1"), (2, "hvc1")] {
+        let name = "RECORDER_CODEC=\(want == "hvc1" ? "hevc" : "h264") RECORDER_KEYFRAME_S=10: \(want), keyframes 9-10 s apart"
+        guard let f = facts[i] else { check(name, false, summary(i)); continue }
+        let fellBack = want == "hvc1" && takes[i].stderr.contains("no hardware HEVC encoder")
+        let g = gaps(f.keyframes)
+        check(name, status[i] == 0 && f.codec == (fellBack ? "avc1" : want)
+                && f.keyframes.first.map { $0 < 0.1 } == true && g.count == 1 && g.allSatisfy { $0 > 9 && $0 <= 10.05 },
+              summary(i) + (fellBack ? " (no hardware HEVC here: the H.264 fallback)" : ""))
+    }
+    for (key, bad) in [("RECORDER_CODEC", "vp9"), ("RECORDER_KEYFRAME_S", "0"), ("RECORDER_KEYFRAME_S", "soon")] {
+        let t = try Take("encoding-bad-\(key)-\(bad)", target: "display:main", duration: 1, source: "synthetic:1280x720", env: [key: bad])
+        let s = t.finish(timeout: 10)
+        check("\(key)=\(bad) is a usage error", s == 64 && !fm.fileExists(atPath: t.output), describe(s))
+    }
 }
 
 func handshakeAndGate() throws {
@@ -524,7 +606,7 @@ func micMeter() throws {
 }
 
 sizeMath()
-for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, handshakeAndGate, stopBeforeFirstFrame,
+for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, encoding, handshakeAndGate, stopBeforeFirstFrame,
              parentDies, diskFloor, writerFailure, micMeter] {
     do { try test() } catch { check("case ran", false, "\(error)") }
 }
