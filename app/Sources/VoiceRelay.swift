@@ -176,6 +176,7 @@ final class VoiceRelay {
     private let core = VoiceRelayCore()
     private var recorder: Int32 = -1
     private var sender: Int32 = -1
+    private var pendingTake: (path: String, take: UInt64)?
     private var timer: DispatchSourceTimer?
 
     init(clock: @escaping () -> Int64 = hostNanos, note: @escaping (String) -> Void = { _ in }) {
@@ -198,11 +199,18 @@ final class VoiceRelay {
     /// take is closed on the sender and its rate line goes to `note`.
     func beginTake(socketPath: String, take: UInt64) throws {
         let listener = try unixListen(socketPath)
+        queue.sync { pendingTake = (socketPath, take) }
         Thread { [weak self] in
             let fd = accept(listener, nil, nil)
             close(listener)
             unlink(socketPath)
             guard fd >= 0, let self else { return }
+            let claimed = queue.sync {
+                guard self.pendingTake?.path == socketPath else { return false }
+                self.pendingTake = nil
+                return true
+            }
+            guard claimed else { close(fd); return }
             noSigpipe(fd)
             queue.sync {
                 self.recorder = fd
@@ -218,6 +226,21 @@ final class VoiceRelay {
             close(fd)
         }.start()
     }
+
+    /// For a take whose recorder never connected (it failed to spawn, or died
+    /// first): its listener and socket file go, and the sender never hears of it.
+    func abandonTake() {
+        let path: String? = queue.sync {
+            defer { pendingTake = nil }
+            return pendingTake?.path
+        }
+        guard let path else { return }
+        let fd = unixConnect(path)
+        if fd >= 0 { close(fd) }
+    }
+
+    /// True while a sender's link is up, whether or not its clock is synced yet.
+    var senderLinked: Bool { queue.sync { sender >= 0 } }
 
     /// A connected link to a sender; a link already attached is closed first.
     func attachSender(_ fd: Int32) {
@@ -294,15 +317,32 @@ func writeAll(_ fd: Int32, _ bytes: [UInt8]) -> Bool {
     return true
 }
 
-func unixListen(_ path: String) throws -> Int32 {
+private func unixAddress(_ path: String) -> sockaddr_un? {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
-    guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
-        throw NSError(domain: "voice", code: 1, userInfo: [NSLocalizedDescriptionKey: "socket path too long: \(path)"])
-    }
+    guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
     withUnsafeMutableBytes(of: &address.sun_path) { raw in
         raw.copyBytes(from: path.utf8)
         raw[path.utf8.count] = 0
+    }
+    return address
+}
+
+/// A connected unix socket, or -1.
+func unixConnect(_ path: String) -> Int32 {
+    guard var address = unixAddress(path) else { return -1 }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return -1 }
+    let connected = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    if connected != 0 { close(fd); return -1 }
+    return fd
+}
+
+func unixListen(_ path: String) throws -> Int32 {
+    guard var address = unixAddress(path) else {
+        throw NSError(domain: "voice", code: 1, userInfo: [NSLocalizedDescriptionKey: "socket path too long: \(path)"])
     }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     let bound = withUnsafePointer(to: &address) {
