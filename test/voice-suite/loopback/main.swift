@@ -56,7 +56,7 @@ final class ToneCapture: VoiceCapture {
     init(m3: FakeM3, micPPM: Double) { self.m3 = m3; self.micPPM = micPPM }
     func set(bursts: [(Int64, Int64)], lie: Int64 = 0) { lock.withLock { self.bursts = bursts; self.lie = lie } }
 
-    func start(_ deliver: @escaping (Int64, [Int16]) -> Void) {
+    func start(_ deliver: @escaping (Int64, [Int16]) -> Void, lost: @escaping (String) -> Void) {
         let mine = lock.withLock { generation += 1; return generation }
         Thread { [self] in
             let step = 1e9 / (48_000 * (1 + micPPM * 1e-6))

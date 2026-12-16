@@ -42,6 +42,8 @@ case "${1:-}" in
     plutil -replace CFBundleExecutable -string "$(get "$kind" executable)" "$out"
     plutil -replace NSMicrophoneUsageDescription -string \
       "$name records your microphone as the voiceover track of a screen recording." "$out"
+    plutil -replace NSLocalNetworkUsageDescription -string \
+      "$name sends this Mac's microphone to $name on a Mac you control with Screen Sharing, so your voice is in takes you record there." "$out"
     plutil -replace AppIdentityKind -string "$kind" "$out"
     plutil -replace AppBuildSHA -string "${5:-unknown}" "$out"
     plutil -replace AppDoctor -integer 1 "$out"

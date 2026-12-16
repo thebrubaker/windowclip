@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var picker: PickerController?
     private var session: SessionController?
     private var statusItem: NSStatusItem?
+    private var voiceSend: RemoteVoiceSend?
     private var control: ControlServer?
     private var setup: SetupController?
     /// Debug-only: see `showDebugBackdrop`.
@@ -141,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         session?.shutdown()
         (session?.voiceRoute as? RemoteVoiceRoute)?.receiver.stop()
+        voiceSend?.stop()
         control?.stop()
     }
 
@@ -184,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.effects.keep = { QuickRetention.keep($0) }
         QuickRetention.start()
         registerQuickRecord(session: session, identity: identity)
-        session.voiceRoute = RemoteVoiceRoute.start()
+        startRemoteVoice(session: session)
 
         installStatusItem()
         Backgrounds.shared.warmThumbnails()
@@ -470,6 +472,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(allow)
         }
 
+        if let voiceSend {
+            let send = NSMenuItem(title: VoiceCopy.sendToggle, action: #selector(toggleVoiceSend), keyEquivalent: "")
+            send.target = self
+            send.isEnabled = true
+            send.state = voiceSend.isOn ? .on : .off
+            menu.addItem(send)
+        }
+
         let revealLog = NSMenuItem(title: "Reveal Log", action: #selector(revealLog), keyEquivalent: "")
         revealLog.target = self
         revealLog.isEnabled = true
@@ -553,6 +563,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let added = Backgrounds.shared.importFiles(panel.urls)
         if added.count == 1 { Backgrounds.shared.select(added[0]) }
         Backgrounds.shared.warmThumbnails()
+    }
+
+    private func startRemoteVoice(session: SessionController) {
+        switch RemoteVoiceConfig.load() {
+        case nil: break
+        case let .failure(error):
+            Log.write("voice", "remote voice off: \(RemoteVoiceConfig.fileURL.path): \(error.reason)")
+        case let .success(.receive(config)):
+            session.voiceRoute = RemoteVoiceRoute.start(config)
+        case let .success(.send(config)):
+            voiceSend = RemoteVoiceSend.start(config)
+        }
+    }
+
+    @objc private func toggleVoiceSend() {
+        voiceSend?.toggle()
     }
 
     @objc private func revealLog() {

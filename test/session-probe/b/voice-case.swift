@@ -11,7 +11,7 @@ final class ProbeScreenSharing: ScreenSharingCheck {
 }
 
 final class MuteCapture: VoiceCapture {
-    func start(_ deliver: @escaping (Int64, [Int16]) -> Void) {}
+    func start(_ deliver: @escaping (Int64, [Int16]) -> Void, lost: @escaping (String) -> Void) {}
     func stop() {}
 }
 

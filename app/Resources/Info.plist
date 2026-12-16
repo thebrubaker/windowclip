@@ -45,5 +45,7 @@
 	     child's request to this bundle as the responsible process. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Windowclip records your microphone as the voiceover track of a screen recording.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Windowclip sends this Mac's microphone to Windowclip on a Mac you control with Screen Sharing, so your voice is in takes you record there.</string>
 </dict>
 </plist>

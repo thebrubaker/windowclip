@@ -92,3 +92,45 @@ struct ClockEstimator {
         model = (ref, my - rate * mx, rate)
     }
 }
+
+/// The sender's epoch: one value for one unbroken run of its host clock. The
+/// host clock stops while the Mac sleeps and the continuous clock doesn't, so
+/// the gap between them grows by each sleep. The epoch is that gap in whole ms,
+/// and changes only when the gap moves by more than `tolerance`: reading the
+/// two clocks one after the other differs by a tick or two.
+struct VoiceEpoch {
+    static let tolerance: Int64 = 1_000_000
+    private let sleptNanos: () -> Int64
+    private var anchor: Int64
+    private(set) var value: UInt64
+
+    init(sleptNanos: @escaping () -> Int64 = VoiceEpoch.machSleptNanos) {
+        self.sleptNanos = sleptNanos
+        anchor = sleptNanos()
+        value = UInt64(max(0, anchor) / 1_000_000)
+    }
+
+    mutating func read() -> UInt64 {
+        let now = sleptNanos()
+        if abs(now - anchor) > Self.tolerance {
+            anchor = now
+            value = UInt64(max(0, now) / 1_000_000)
+        }
+        return value
+    }
+
+    static func machSleptNanos() -> Int64 {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let ticks = Int64(bitPattern: mach_continuous_time() &- mach_absolute_time())
+        return ticks * Int64(timebase.numer) / Int64(timebase.denom)
+    }
+}
+
+/// `VoiceEpoch` behind a lock, for the sender's threads.
+final class VoiceEpochSource {
+    private let lock = NSLock()
+    private var epoch: VoiceEpoch
+    init(_ epoch: VoiceEpoch = VoiceEpoch()) { self.epoch = epoch }
+    func read() -> UInt64 { lock.withLock { epoch.read() } }
+}

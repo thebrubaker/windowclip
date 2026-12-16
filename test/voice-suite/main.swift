@@ -298,7 +298,7 @@ func relay() {
     let lostLink = core.senderGone(reason: "the link closed")
     let lostFrames = recorderFrames(lostLink)
     check("a lost sender is an L to the recorder, and nothing closes it",
-          lostFrames.count == 1 && lostFrames[0].type == "L" && lostFrames[0].text.contains("the link closed"), "\(lostLink)")
+          lostFrames.count == 1 && lostFrames[0].type == "L" && lostFrames[0].text.hasPrefix("Lost connection to "), "\(lostLink)")
     check("with the sender gone, nothing is pinged", core.tick(now: now + s).isEmpty, "")
 
     core.senderConnected(now: now)
@@ -376,9 +376,53 @@ func rate() {
     check("the take's rate line reads the mic against this Mac's clock (\(f(mic)) ppm) within 10 ppm", abs(micRead - mic) < 10, line)
 }
 
+// MARK: The sender's epoch and the config's role
+
+func epoch() {
+    print("the sender's epoch")
+    final class Slept { var ns: Int64 = 0 }
+    let slept = Slept()
+    slept.ns = 7_249_999_950
+    var e = VoiceEpoch(sleptNanos: { slept.ns })
+    let first = e.read()
+    check("the epoch is the slept time in whole ms", first == 7_249, "\(first)")
+    slept.ns += 83
+    check("a few ns between the two clock reads keep it, across a ms boundary", e.read() == first, "\(e.read())")
+    slept.ns += 600_000
+    check("so does 0.6 ms", e.read() == first, "\(e.read())")
+    slept.ns += 4 * s
+    let woke = e.read()
+    check("a 4 s sleep gives a new epoch", woke != first && woke == 11_250, "\(first) → \(woke)")
+    slept.ns += 40
+    check("which then holds", e.read() == woke, "\(e.read())")
+    var again = VoiceEpoch(sleptNanos: { slept.ns })
+    check("an app relaunched with no sleep in between reads the same epoch", again.read() == woke, "\(again.read())")
+    let real = VoiceEpoch()
+    check("on this Mac the real clocks give an epoch", real.value < UInt64.max, "\(real.value) ms slept")
+}
+
+func roles() {
+    print("remote-voice.json: one role per Mac")
+    func parse(_ text: String) -> Result<VoiceRole, VoiceRole.ConfigError> { VoiceRole.parse(Data(text.utf8), defaultPort: 47392) }
+    check("listen and allow make a receiver", parse(#"{"listen":"100.100.0.10","allow":["100.100.0.20"]}"#)
+          == .success(.receive(.init(listen: "100.100.0.10", port: 47392, allow: ["100.100.0.20"]))), "")
+    check("send makes a sender, on the identity's port", parse(#"{"send":"100.100.0.10"}"#)
+          == .success(.send(.init(host: "100.100.0.10", port: 47392))), "")
+    check("with a port of its own", parse(#"{"send":"127.0.0.1","port":5000}"#) == .success(.send(.init(host: "127.0.0.1", port: 5000))), "")
+    let both = parse(#"{"send":"100.100.0.10","listen":"100.100.0.10","allow":["100.100.0.20"]}"#)
+    check("both roles in one file is an error", both == .failure(.init("both \"send\" and \"listen\"/\"allow\": pick one role")), "\(both)")
+    check("send with only allow is an error too", (try? parse(#"{"send":"127.0.0.1","allow":["x"]}"#).get()) == nil, "")
+    check("a send that isn't a string", (try? parse(#"{"send":5}"#).get()) == nil, "")
+    check("a bad port", (try? parse(#"{"send":"127.0.0.1","port":0}"#).get()) == nil, "")
+    check("not an object", (try? parse("[]").get()) == nil, "")
+    check("a receiver with no allow", (try? parse(#"{"listen":"127.0.0.1"}"#).get()) == nil, "")
+}
+
 wire()
 clockSync()
 relay()
 rate()
+epoch()
+roles()
 print("voice suite: \(failures) failing")
 exit(failures == 0 ? 0 : 1)

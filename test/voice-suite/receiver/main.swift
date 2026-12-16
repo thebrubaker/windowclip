@@ -37,7 +37,7 @@ final class SilentCapture: VoiceCapture {
     private var running = 0
     private(set) var opens = 0
     var isRunning: Bool { lock.withLock { running != 0 } }
-    func start(_ deliver: @escaping (Int64, [Int16]) -> Void) {
+    func start(_ deliver: @escaping (Int64, [Int16]) -> Void, lost: @escaping (String) -> Void) {
         let mine = lock.withLock { opens += 1; running = opens; return opens }
         Thread { [self] in
             var t = hostNanos()

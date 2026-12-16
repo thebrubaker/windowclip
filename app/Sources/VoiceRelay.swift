@@ -73,7 +73,7 @@ final class VoiceRelayCore {
         senderUp = false
         held = []
         heldCount = 0
-        return take == nil ? [] : [.toRecorder(RecorderStreamFrame.lost("the sender went away: \(reason)"))]
+        return take == nil ? [] : [.toRecorder(RecorderStreamFrame.lost(VoiceCopy.linkLost(senderName ?? "the other Mac")))]
     }
 
     func tick(now: Int64) -> [Output] {
