@@ -605,24 +605,40 @@ func micMeter() throws {
     }
 }
 
-sizeMath()
-for test in [partialRenamed, replacesExisting, discardLeavesExisting, fixedDuration, maxSide, encoding, handshakeAndGate, stopBeforeFirstFrame,
-             parentDies, diskFloor, writerFailure, micMeter] {
+// RECORDER_SUITE_ONLY=<prefix> runs only the cases whose name starts with it
+// (a mutant run that needs only its own cases). A prefix that matches nothing fails.
+let only = ProcessInfo.processInfo.environment["RECORDER_SUITE_ONLY"].flatMap { $0.isEmpty ? nil : $0 }
+var casesRun = 0
+func run(_ name: String, _ test: () throws -> Void) {
+    if let only, !name.hasPrefix(only) { return }
+    casesRun += 1
     do { try test() } catch { check("case ran", false, "\(error)") }
 }
+
+run("sizeMath", sizeMath)
+for (name, test) in [("partialRenamed", partialRenamed), ("replacesExisting", replacesExisting),
+                     ("discardLeavesExisting", discardLeavesExisting), ("fixedDuration", fixedDuration), ("maxSide", maxSide),
+                     ("encoding", encoding), ("handshakeAndGate", handshakeAndGate), ("stopBeforeFirstFrame", stopBeforeFirstFrame),
+                     ("parentDies", parentDies), ("diskFloor", diskFloor), ("writerFailure", writerFailure), ("micMeter", micMeter)] {
+    run(name, test)
+}
 if ProcessInfo.processInfo.environment["SUITE_TREE_HAS_EVENTS"] == "1" {
-    for test in [eventsSidecar, eventsLifecycle] {
-        do { try test() } catch { check("case ran", false, "\(error)") }
-    }
+    run("eventsSidecar", eventsSidecar)
+    run("eventsLifecycle", eventsLifecycle)
 } else {
     print("events sidecar: this tree has no cmd/recorder/Events.swift, skipped")
 }
 if ProcessInfo.processInfo.environment["SUITE_TREE_HAS_STREAM"] == "1" {
-    for test in [streamAligned, streamLateAndGap, streamTail, streamDrop, streamUnreachable] {
-        do { try test() } catch { check("case ran", false, "\(error)") }
+    for (name, test) in [("streamAligned", streamAligned), ("streamLateAndGap", streamLateAndGap), ("streamTail", streamTail),
+                         ("streamDrop", streamDrop), ("streamUnreachable", streamUnreachable)] {
+        run(name, test)
     }
 } else {
     print("stream audio: this tree has no cmd/recorder/Stream.swift, skipped")
+}
+if let only {
+    print("recorder suite: RECORDER_SUITE_ONLY=\(only) ran \(casesRun) case(s)")
+    check("RECORDER_SUITE_ONLY matches a case", casesRun > 0, only)
 }
 print("recorder suite: \(failures) failing, \(expectedFailures) known failing, \(unexpectedPasses) unexpectedly passing")
 exit(failures == 0 && unexpectedPasses == 0 ? 0 : 1)
