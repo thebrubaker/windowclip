@@ -10,7 +10,9 @@ trap 'rm -rf "$WORK"' EXIT
 if [[ ! -f "$TREE/app/Sources/QuickShortcut.swift" ]]; then
   echo "== tree: $TREE has no QuickShortcut.swift; nothing to test"; exit 2
 fi
-swiftc -target "$(uname -m)-apple-macosx15.0" "$HERE/main.swift" "$TREE/app/Sources/QuickShortcut.swift" -o "$WORK/suite" 2>"$WORK/build.log" \
+STEP_ASIDE=("$HERE/step-aside-none.swift")
+[[ -f "$TREE/app/Sources/HotkeyStepAside.swift" ]] && STEP_ASIDE=("$HERE/step-aside.swift" "$TREE/app/Sources/HotkeyStepAside.swift")
+swiftc -target "$(uname -m)-apple-macosx15.0" "$HERE/main.swift" "$TREE/app/Sources/QuickShortcut.swift" "${STEP_ASIDE[@]}" -o "$WORK/suite" 2>"$WORK/build.log" \
   || { cat "$WORK/build.log"; exit 2; }
 echo "== tree: $TREE"
 status=0

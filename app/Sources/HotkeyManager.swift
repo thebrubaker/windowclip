@@ -119,6 +119,13 @@ final class HotkeyManager {
         for ref in registered.removeValue(forKey: binding) ?? [] { UnregisterEventHotKey(ref) }
     }
 
+    /// Registers a binding again with the action it last had; false when it never had one or the keys are taken.
+    @discardableResult
+    func reregister(_ binding: Binding) -> Bool {
+        guard let action = actions[binding] else { return false }
+        return register(binding, action: action)
+    }
+
     func isRegistered(_ binding: Binding) -> Bool { registered[binding] != nil }
 
     fileprivate func fire(_ raw: UInt32) {

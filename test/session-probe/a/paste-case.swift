@@ -50,6 +50,8 @@ func logLines() -> [String] {
     check("this app in front: no paste", did == ["copy"], "\(did)")
     sink.front = false
 
+    pasteRemoteCase(s) { take() }
+
     did = take({ s.escape(); s.escape() })
     check("a double-Esc cancel: nothing copied or pasted", did.isEmpty, "\(did)")
 

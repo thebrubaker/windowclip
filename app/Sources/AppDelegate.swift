@@ -93,6 +93,9 @@ struct LaunchOptions {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What `state.json` says about the quick hotkey: "none", or "registered <keys>" / "failed <keys> (OSStatus n)".
     private var quickHotkeyState = "none"
+    /// The hotkeys let go while Screen Sharing is in front; empty while this Mac holds them.
+    private var steppedAside: [HotkeyManager.Binding] = []
+    private var frontAppObserver: NSObjectProtocol?
     private let options: LaunchOptions
     private var pill: PillController?
     private var picker: PickerController?
@@ -187,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         QuickRetention.start()
         registerQuickRecord(session: session, identity: identity)
         startRemoteVoice(session: session)
+        watchFrontApp(session: session, identity: identity)
 
         installStatusItem()
         Backgrounds.shared.warmThumbnails()
@@ -226,6 +230,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : "auto-paste off")
     }
 
+    /// Lets go of ⌥⌘R and the quick-take keys while Screen Sharing is in front, so they reach
+    /// the Mac on the other end, and takes them back when another app comes forward. A take
+    /// of this Mac's that is live keeps them until it stops.
+    private func watchFrontApp(session: SessionController, identity: AppIdentity) {
+        guard identity.registersHotkeys else { return }
+        frontAppObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStepAside() }
+        }
+        session.onPhaseChange = { [weak self] _ in self?.updateStepAside() }
+        updateStepAside()
+    }
+
+    private func updateStepAside() {
+        guard let session else { return }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let live = session.phase == .picking || session.phase == .countdown || session.phase == .recording
+        let hold = HotkeyStepAside.holdsKeys(front: front, takeLive: live)
+        if !hold, steppedAside.isEmpty {
+            steppedAside = [.toggle, .quick].filter { HotkeyManager.shared.isRegistered($0) }
+            guard !steppedAside.isEmpty else { return }
+            for binding in steppedAside { HotkeyManager.shared.unregister(binding) }
+            Log.write("app", "hotkeys stepped aside (\(steppedAside.map(Self.keysName).joined(separator: ", "))): \(HotkeyStepAside.reason)")
+        } else if hold, !steppedAside.isEmpty {
+            let back = steppedAside
+            steppedAside = []
+            let failed = back.filter { !HotkeyManager.shared.reregister($0) }
+            if failed.contains(.quick) { quickHotkeyState = "failed \(Self.keysName(.quick)) (taken while Screen Sharing was in front)" }
+            Log.write("app", failed.isEmpty
+                ? "hotkeys back (\(back.map(Self.keysName).joined(separator: ", ")))"
+                : "hotkeys back, except \(failed.map(Self.keysName).joined(separator: ", ")): could not register them again; another app probably holds them")
+        } else {
+            return
+        }
+        session.stateFile?.publish(session.stateSnapshot())
+    }
+
+    private static func keysName(_ binding: HotkeyManager.Binding) -> String {
+        switch binding {
+        case .toggle: return "⌥⌘R"
+        case .quick: return HotkeyManager.shared.quickShortcuts.map(\.text).joined(separator: ", ")
+        case .escape: return "Esc"
+        }
+    }
+
     /// What `state.json` says about this copy, beside the session.
     private func selfReport() -> [String: Any] {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -243,8 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 "microphone": AVCaptureDevice.authorizationStatus(for: .audio).rawValue,
                 "accessibility": AutoPaste.hasAccess,
             ],
-            "hotkey": identity.registersHotkeys ? (HotkeyManager.shared.isRegistered(.toggle) ? "registered" : "failed") : "none",
-            "quickHotkey": quickHotkeyState,
+            "hotkey": !identity.registersHotkeys ? "none" : steppedAside.contains(.toggle) ? "stepped aside"
+                : HotkeyManager.shared.isRegistered(.toggle) ? "registered" : "failed",
+            "quickHotkey": steppedAside.contains(.quick) ? "stepped aside (\(quickHotkeyState))" : quickHotkeyState,
+            "stepAside": steppedAside.isEmpty ? "no" : HotkeyStepAside.reason,
             "quickSocket": options.quickSocket,
             "socket": control != nil ? ControlServer.socketURL.path : "not listening",
         ]

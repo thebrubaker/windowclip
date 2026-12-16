@@ -30,7 +30,7 @@ MainActor.assumeIsolated {
     func d(wanted: Bool = true, refusal: String? = nil, ok: Bool = true, newer: Bool = false, front: Bool = false, access: Bool = true) -> PasteDecision {
         pasteDecision(wanted: wanted, refusal: refusal, outcomeOK: ok, newerTake: newer, selfFrontmost: front, access: access)
     }
-    let rows: [(String, PasteDecision, PasteDecision)] = [
+    var rows: [(String, PasteDecision, PasteDecision)] = [
         ("everything in place", d(), .paste),
         ("delivered elsewhere by the command", pasteDecision(wanted: false, refusal: "x", outcomeOK: true, newerTake: true,
                                                              selfFrontmost: true, access: false, deliveredTo: "Probe Target"),
@@ -42,6 +42,16 @@ MainActor.assumeIsolated {
         ("a newer take started", d(newer: true, access: false), .skip("a newer take has started")),
         ("this app in front", d(front: true, access: false), .skip("\(AppIdentity.current.name) is the app in front")),
     ]
+    #if STEP_ASIDE
+    rows += [
+        ("Screen Sharing in front", pasteDecision(wanted: true, refusal: nil, outcomeOK: true, newerTake: false, selfFrontmost: false,
+                                                  access: false, remoteScreenInFront: true),
+         .skip("Screen Sharing is the app in front; the text stays on the clipboard")),
+        ("Screen Sharing in front, but the command delivered it", pasteDecision(wanted: true, refusal: nil, outcomeOK: true, newerTake: false,
+                                                  selfFrontmost: false, access: true, deliveredTo: "Probe Target", remoteScreenInFront: true),
+         .skip("the after-stop command delivered it to Probe Target")),
+    ]
+    #endif
     let wrong = rows.filter { $0.1 != $0.2 }.map { "\($0.0): \($0.1)" }
     check("the paste rule: anything that rules a paste out comes before access, so macOS is asked only when it would paste",
           wrong.isEmpty, wrong.isEmpty ? "\(rows.count) rows" : wrong.joined(separator: "; "))

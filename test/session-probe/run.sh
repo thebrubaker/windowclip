@@ -38,6 +38,7 @@ fi
 if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
   [[ -f "$SRC/QuickShortcut.swift" ]] && QUICK+=("$SRC/QuickShortcut.swift")
+  [[ -f "$SRC/HotkeyStepAside.swift" ]] && QUICK+=("$SRC/HotkeyStepAside.swift")
   QUICK_A=("$HERE/a/quick-case.swift"); QUICK_B=("$HERE/b/quick-case.swift")
 else
   QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
@@ -49,6 +50,7 @@ else
 fi
 if [[ -f "$SRC/AutoPaste.swift" ]]; then
   PASTE_A=("$SRC/AutoPaste.swift" "$HERE/a/paste-case.swift"); PASTE_B=("$SRC/AutoPaste.swift")
+  if [[ -f "$SRC/HotkeyStepAside.swift" ]]; then PASTE_A+=("$HERE/a/paste-remote-case.swift"); else PASTE_A+=("$HERE/a/paste-remote-case-none.swift"); fi
 else
   PASTE_A=("$HERE/a/paste-case-none.swift"); PASTE_B=()
 fi

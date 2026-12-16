@@ -50,7 +50,7 @@ enum Doctor {
             out["take"] = session["take"] ?? 0
             if let request = session["request"] { out["request"] = request }
             out["next"] = session["next"] ?? [:]
-            for key in ["pid", "version", "build", "executable", "permissions", "hotkey", "quickHotkey", "socket"] {
+            for key in ["pid", "version", "build", "executable", "permissions", "hotkey", "quickHotkey", "stepAside", "socket"] {
                 if let v = live[key] { out[key] = v }
             }
         } else {

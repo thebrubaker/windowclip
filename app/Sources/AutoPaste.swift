@@ -17,13 +17,14 @@ enum PasteDecision: Equatable {
 /// The rule, in the order a reader of the log would ask. Access comes last, so the
 /// one-time Accessibility prompt only follows a take that would really have pasted.
 func pasteDecision(wanted: Bool, refusal: String?, outcomeOK: Bool, newerTake: Bool, selfFrontmost: Bool,
-                   access: Bool, deliveredTo: String? = nil) -> PasteDecision {
+                   access: Bool, deliveredTo: String? = nil, remoteScreenInFront: Bool = false) -> PasteDecision {
     if let deliveredTo { return .skip("the after-stop command delivered it to \(deliveredTo)") }
     if !wanted { return .skip("auto-paste is off in quick-record.json") }
     if let refusal { return .skip(refusal) }
     if !outcomeOK { return .skip("the after-stop command failed") }
     if newerTake { return .skip("a newer take has started") }
     if selfFrontmost { return .skip("\(AppIdentity.current.name) is the app in front") }
+    if remoteScreenInFront { return .skip("Screen Sharing is the app in front; the text stays on the clipboard") }
     return access ? .paste : .needsAccess
 }
 

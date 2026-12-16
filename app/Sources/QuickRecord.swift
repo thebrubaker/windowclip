@@ -194,6 +194,7 @@ struct SessionEffects {
     var askedToPaste: () -> Bool = { true }
     var markAskedToPaste: () -> Void = {}
     var frontmostIsSelf: () -> Bool = { false }
+    var frontmostBundleId: () -> String? = { nil }
     /// Set for a copy that never pastes, with the reason the log gives.
     var pasteRefusal: String?
     /// Adds a quick take to the retention ledger. Inert by default, so a probe never
@@ -212,6 +213,7 @@ struct SessionEffects {
         effects.askedToPaste = { AutoPaste.asked }
         effects.markAskedToPaste = { AutoPaste.markAsked() }
         effects.frontmostIsSelf = { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }
+        effects.frontmostBundleId = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
         return effects
     }
 

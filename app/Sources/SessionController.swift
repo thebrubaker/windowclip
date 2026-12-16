@@ -692,7 +692,8 @@ final class SessionController {
             let copied = outcome.deliveredTo.map(Self.deliveredStatus) ?? (outcome.ok ? "Copied" : "Copied path only")
             switch pasteDecision(wanted: paste, refusal: self.effects.pasteRefusal, outcomeOK: outcome.ok,
                                  newerTake: self.takeNumber != take, selfFrontmost: self.effects.frontmostIsSelf(),
-                                 access: self.effects.canPaste(), deliveredTo: outcome.deliveredTo) {
+                                 access: self.effects.canPaste(), deliveredTo: outcome.deliveredTo,
+                                 remoteScreenInFront: HotkeyStepAside.isRemoteScreen(self.effects.frontmostBundleId())) {
             case .paste:
                 return self.effects.paste { [weak self] target in
                     guard let self else { return }

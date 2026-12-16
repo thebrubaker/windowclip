@@ -32,7 +32,7 @@ printf '{"selected":"Onlook/1B.png"}' > "$F/background.json"
 printf '[{"path":"/tmp/none.mp4","savedAt":1}]' > "$F/recents.json"
 printf '%s\n' "2026-11-13T10:00:00.000-08:00 [session] take 4: recording → saved" \
   "2026-11-13T10:00:04.000-08:00 [session] take 4: saved → idle" > "$F/Logs/windowclip-dev.log"
-state() { printf '{"pid":%s,"written":"x","build":"fixture","quickHotkey":"failed cmd+; (OSStatus -9878)","session":{"phase":"recording","take":9,"next":{"output":"/o.mp4","outputFrom":"default"}}}' "$1" > "$F/state.json"; }
+state() { printf '{"pid":%s,"written":"x","build":"fixture","quickHotkey":"failed cmd+; (OSStatus -9878)","stepAside":"Screen Sharing is in front","session":{"phase":"recording","take":9,"next":{"output":"/o.mp4","outputFrom":"default"}}}' "$1" > "$F/state.json"; }
 doctor() { "$APPDIR/app" --doctor --doctor-root "$F"; }
 
 before="$("$HERE/snapshot.sh" "$F")"
@@ -60,6 +60,10 @@ verdict "a live state.json is read" "$(jq -c '{mode,phase,take,build}' <<<"$r")"
 if [[ -f "$TREE/app/Sources/QuickShortcut.swift" ]]; then
   verdict "a live state.json's quick hotkey is reported" "$(jq -r .quickHotkey <<<"$r")" \
     test "$(jq -r .quickHotkey <<<"$r")" == "failed cmd+; (OSStatus -9878)"
+fi
+if [[ -f "$TREE/app/Sources/HotkeyStepAside.swift" ]]; then
+  verdict "a live state.json's step-aside is reported" "$(jq -r .stepAside <<<"$r")" \
+    test "$(jq -r .stepAside <<<"$r")" == "Screen Sharing is in front"
 fi
 kill "$fake"; wait "$fake" 2>/dev/null; fake=""
 
