@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         session.effects = .live(pastes: identity.pastes)
         session.effects.keep = { QuickRetention.keep($0) }
+        session.micChoice = { MicList.forNextTake() }
         QuickRetention.start()
         registerQuickRecord(session: session, identity: identity)
         startRemoteVoice(session: session)

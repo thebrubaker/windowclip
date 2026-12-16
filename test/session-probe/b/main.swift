@@ -17,6 +17,11 @@ import Foundation
         voiceCasesB(s, scratch: scratch)
         return dumpLog()
     }
+    // SESSION_PROBE_CASES=miclist: the mic-list cases alone.
+    if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "miclist" {
+        micListCasesB(s, pill: pill, scratch: scratch)
+        return dumpLog()
+    }
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: out) { _ in }
     pump(3.6); s.requestStop { _ in }; pump(1.0)
@@ -48,6 +53,7 @@ import Foundation
     retentionCasesB(s, scratch: scratch)
     homeCasesB(s, scratch: scratch)
     voiceCasesB(s, scratch: scratch)
+    micListCasesB(s, pill: pill, scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }

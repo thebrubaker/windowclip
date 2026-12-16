@@ -19,6 +19,8 @@
 //   RECORDER_BG_IMAGE=<path> — background image, scale-to-fill + centre crop;
 //                              unset, empty or undecodable → mesh gradient
 //   RECORDER_NO_AUDIO=1      — skip mic capture
+//   RECORDER_MIC=<unique ID> — open this input, not the system default; if it
+//                              isn't connected, record no mic (`mic none`)
 //   RECORDER_AUDIO_SOURCE=synthetic:tone[:<dBFS>] | synthetic:silence
 //                            — test input: a generated 440 Hz sine (RMS -20
 //                              dBFS unless given) or digital silence stands in

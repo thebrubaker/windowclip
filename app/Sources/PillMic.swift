@@ -53,7 +53,13 @@ final class PillMic {
     static let ceilingDBFS = -30.0
 
     var deviceName: String?
+    /// The label from the user's mic list, set before the recorder opens anything.
+    var label: String?
+    /// Whether the pill keeps a slot for `shownLabel`. Fixed for the take.
+    var showsLabel = true
     var status: Status = .waiting
+
+    var shownLabel: String { label ?? deviceName ?? "" }
     private(set) var levels = [Double](repeating: 0, count: barCount)
 
     func push(dBFS: Double) {

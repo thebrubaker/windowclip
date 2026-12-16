@@ -14,6 +14,8 @@
 //   env RECORDER_CODEC, RECORDER_KEYFRAME_S, a quick take's encoding
 //   env RECORDER_AUDIO_SOURCE=stream:<socket>, a quick take's voice from
 //       another Mac (VoiceReceiver), set only for such a take
+//   env RECORDER_MIC=<unique ID>, the mic `mics.json` chose; with a list and
+//       none of it connected, RECORDER_NO_AUDIO=1 instead
 //   duration 0 = open-ended, stop with SIGTERM
 //   exit 0 saved, 1 failed, 2 discarded (SIGUSR2), 3 stopped before its first
 //       frame; if this app dies mid-take, the recorder saves the take itself
@@ -111,7 +113,7 @@ final class Recorder {
     /// that cost is paid inside a wait the user is already having, and `go()`
     /// can begin capture on a pipeline that is already hot.
     func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil, events: Bool = false,
-                 encoding: TakeEncoding? = nil, audioSource: String? = nil) throws {
+                 encoding: TakeEncoding? = nil, audioSource: String? = nil, mic: MicChoice = .systemDefault) throws {
         let binary = Self.binaryURL
         guard FileManager.default.isExecutableFile(atPath: binary.path) else {
             throw StartError.binaryMissing(binary.path)
@@ -136,6 +138,13 @@ final class Recorder {
         if let audioSource { env["RECORDER_AUDIO_SOURCE"] = audioSource }
         let input = events ? Pipe() : nil
         if let input { task.standardInput = input }
+        // Only the app's mic list picks a device; nothing inherited may.
+        env["RECORDER_MIC"] = nil
+        switch mic {
+        case .systemDefault: break
+        case let .device(uid, _, _): env["RECORDER_MIC"] = uid
+        case .none: env["RECORDER_NO_AUDIO"] = "1"
+        }
         if !AppIdentity.current.recordsMicrophone { env["RECORDER_NO_AUDIO"] = "1" }
         task.environment = env
 

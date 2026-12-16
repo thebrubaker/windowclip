@@ -178,6 +178,16 @@ let takeLength: TimeInterval = 92.77
 let speakingLevels: [Double] = [-64, -58, -47, -41, -38, -44, -52, -40, -36, -39, -46, -55, -43, -37, -41]
 let quietLevels: [Double] = [-50, -57, -63, -66, -65, -67, -66, -64, -66, -67, -65, -66, -66, -64, -66]
 
+@MainActor func labelled(_ mic: PillMic, _ label: String) -> PillMic {
+    mic.label = label
+    return mic
+}
+
+@MainActor func unlabelled(_ mic: PillMic) -> PillMic {
+    mic.showsLabel = false
+    return mic
+}
+
 @MainActor func pill(_ state: PillState, mic: PillMic? = nil, escArmed: Bool = false) -> PillView {
     PillView(state: state, showsEscapeHint: false, freezeAnimation: true, mic: mic, escapeArmed: escArmed)
 }
@@ -188,6 +198,13 @@ let quietLevels: [Double] = [-50, -57, -63, -66, -65, -67, -66, -64, -66, -67, -
 
 @MainActor func groups(_ code: String) -> [(String, GroupSheet)] {
     [
+        ("\(code)M-mic", GroupSheet(heading: "\(code)M  Which mic", tiles: [
+            StateTile("1  Starting, MV7 from the mic list", pill(.starting, mic: labelled(mic(.waiting, name: nil), "MV7"))),
+            StateTile("2  Recording, MV7", pill(.recording(elapsed: 12), mic: labelled(mic(.live, name: "Shure MV7", levels: speakingLevels), "MV7"))),
+            StateTile("3  Recording, no list: the device's name, cut", pill(.recording(elapsed: 12), mic: mic(.live, name: "Joel’s AirPods Pro", levels: speakingLevels))),
+            StateTile("4  Quick take refused: none of the list connected", pill(.noMic(wanted: ["MV7", "Lav"]))),
+            StateTile("5  Window take, none of the list connected", pill(.recording(elapsed: 3), mic: unlabelled(mic(.none(reason: "MV7 and Lav not connected"), name: nil)))),
+        ])),
         ("\(code)A-recording", GroupSheet(heading: "\(code)A  Recording", tiles: [
             StateTile("1  Speaking", pill(.recording(elapsed: 12), mic: mic(.live, levels: speakingLevels))),
             StateTile("2  Quiet between words", pill(.recording(elapsed: 14), mic: mic(.live, levels: quietLevels))),

@@ -8,6 +8,7 @@
 #   paste     auto-paste's ⌘V key per layout and its rule; posts nothing
 #   retention quick-take retention's ledger, checks and deletes, on scratch files
 #   voice     remote voice's wire, clock sync and relay rules; no sockets
+#   mic       mics.json's parse and choice, and the recorder's pick; opens no mic
 #   voice-loopback  a fake m3 → the relay → the real recorder, on socketpairs
 #   voice-receiver  the mini's receiver on 127.0.0.1: link, guard, take sockets
 #   voice-sender    the m3's sender: keepalive, cap, toggle and Screen Sharing gate, mic refusals
@@ -44,6 +45,7 @@ run shortcut "$HERE/shortcut-suite/run.sh"
 run paste "$HERE/paste-suite/run.sh"
 run retention "$HERE/retention-suite/run.sh"
 run voice "$HERE/voice-suite/run.sh"
+run mic "$HERE/mic-suite/run.sh"
 run voice-loopback "$HERE/voice-suite/loopback.sh"
 run voice-receiver "$HERE/voice-suite/receiver.sh"
 run voice-sender "$HERE/voice-suite/sender.sh"

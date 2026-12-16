@@ -228,6 +228,39 @@ recording indicator do appear.
 `esc` is left alone during a screen recording, so the app you're demoing keeps
 it: stop with the pill's **Stop** or `⌥⌘R`, which also cancels the countdown.
 
+#### Which mic (`mics.json`, optional)
+
+With no list, a take records the Mac's default input, whatever macOS made it
+(connecting AirPods makes them the default). To use only mics you choose, put
+`mics.json` in the app's support folder (`~/Library/Application Support/Windowclip/`),
+in order of preference:
+
+```json
+{"mics": [
+  {"label": "MV7", "name": "Shure MV7", "model": "Shure MV7:14ED:1012", "transport": "usb"},
+  {"label": "Lav", "name": "USB MIC/INPUT Adapter", "transport": "usb"}
+]}
+```
+
+Every take the app records (`⌘⇧;`, `⌥⌘R`, agents) uses the first listed mic
+that is connected, and never anything else. `name` is the device's name as
+System Settings shows it; `model` and `transport` (`usb`, `bluetooth`, `builtin`,
+`virtual`…), when given, must match too. Give each entry a short `label`: the
+pill shows it beside the clock, from **Starting…** on, in a slot a few
+characters wide. Without a label it shows the device's name, cut short.
+
+When none of the list is connected, a quick take records nothing: the Mac beeps
+and the pill says **No mic** and which mics to connect. An `⌥⌘R` or agent take
+still records the window, with no sound and **No mic** in the pill. A file that
+can't be read counts as no mic connected, and the log says why. The list is read
+at every take, so an edit applies to the next one. A quick take carrying another
+Mac's voice skips the list. The log's take line says which mic it chose
+(`mic=MV7 (Shure MV7)`).
+
+Leave Bluetooth mics off the list. Opening AirPods as a mic switches them from
+playback into headset mode, and for the first 1–2 s of a take they deliver
+silence (measured on 11 takes), so the start of what you say is lost.
+
 #### Quick record (`⌘⇧;`, off by default)
 
 For talking over your screen: `⌘⇧;` records the whole display under the pointer

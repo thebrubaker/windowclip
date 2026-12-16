@@ -18,6 +18,9 @@ enum PillState: Equatable {
     /// A saved quick record while its after-stop step runs (`done` false), then
     /// what it left on the clipboard (`done` true).
     case finishing(url: URL, duration: TimeInterval, status: String, done: Bool)
+    /// A quick take refused because none of the listed mics is connected. `wanted`
+    /// is the list's labels in order. Nothing records, so there is no red dot.
+    case noMic(wanted: [String])
 }
 
 func formatClock(_ seconds: TimeInterval) -> String {
@@ -93,6 +96,7 @@ struct PillView: View {
                     .frame(width: 1, height: 14)
                     .pillRowItem()
                 if let mic {
+                    if mic.showsLabel { MicLabel(mic: mic) }
                     MicSegment(mic: mic, freeze: freezeAnimation, escapeArmed: escapeArmed)
                     Rectangle()
                         .fill(Theme.divider)
@@ -121,6 +125,27 @@ struct PillView: View {
                     .font(Theme.labelFont)
                     .foregroundColor(Theme.textSecondary)
                     .opticallyCentered(Theme.labelNSFont)
+                if let mic, mic.showsLabel {
+                    Rectangle()
+                        .fill(Theme.divider)
+                        .frame(width: 1, height: 14)
+                        .pillRowItem()
+                    MicLabel(mic: mic)
+                }
+
+            case let .noMic(wanted):
+                Text("No mic")
+                    .font(Theme.labelFont)
+                    .foregroundColor(Theme.recordRed.opacity(0.85))
+                    .opticallyCentered(Theme.labelNSFont)
+                if let hint = MicList.connectHint(wanted) {
+                    Text(hint)
+                        .font(Theme.labelFont)
+                        .foregroundColor(Theme.textSecondary.opacity(0.75))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .opticallyCentered(Theme.labelNSFont)
+                }
 
             case let .finishing(url, duration, status, done):
                 let failed = done && status == Self.pathOnlyStatus
@@ -198,6 +223,30 @@ private struct CountdownBadge: View {
                 )
         }
         .pillRowItem()
+    }
+}
+
+/// The mic's label from the user's list (or its device name), cut at the tail to
+/// a fixed slot so the capsule keeps its width when the name arrives. Empty when
+/// there is no mic.
+struct MicLabel: View {
+    let mic: PillMic
+    static let width: CGFloat = 34
+
+    var body: some View {
+        Text(text)
+            .font(Theme.hintFont)
+            .foregroundColor(Theme.textSecondary.opacity(0.75))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(width: Self.width, alignment: .leading)
+            .opticallyCentered(Theme.hintNSFont)
+            .help(mic.deviceName ?? mic.shownLabel)
+    }
+
+    private var text: String {
+        if case .none = mic.status { return "" }
+        return mic.shownLabel
     }
 }
 

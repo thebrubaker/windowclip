@@ -39,6 +39,7 @@ enum PillState {
     case saved(url: URL, duration: TimeInterval)
     case starting
     case finishing(url: URL, duration: TimeInterval, status: String, done: Bool)
+    case noMic(wanted: [String])
 
     var name: String {
         switch self {
@@ -47,6 +48,7 @@ enum PillState {
         case .saved: return "saved"
         case .starting: return "starting"
         case let .finishing(_, _, status, done): return done ? "done:\(status)" : "finishing:\(status)"
+        case .noMic: return "noMic"
         }
     }
 }

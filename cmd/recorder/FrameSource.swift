@@ -11,10 +11,13 @@ import VideoToolbox
 
 func setupAudioCapture(recorder: Recorder) throws -> (session: AVCaptureSession, device: AVCaptureDevice) {
     let session = AVCaptureSession()
-    guard let device = AVCaptureDevice.default(for: .audio) else {
-        throw NSError(domain: "recorder", code: 10, userInfo: [
-            NSLocalizedDescriptionKey: "no default audio capture device",
-        ])
+    let requested = ProcessInfo.processInfo.environment["RECORDER_MIC"]
+    let device: AVCaptureDevice
+    switch MicPick.resolve(requested: requested, byID: { AVCaptureDevice(uniqueID: $0) },
+                           systemDefault: { AVCaptureDevice.default(for: .audio) }) {
+    case let .device(chosen): device = chosen
+    case let .missing(reason):
+        throw NSError(domain: "recorder", code: 10, userInfo: [NSLocalizedDescriptionKey: reason])
     }
     let input = try AVCaptureDeviceInput(device: device)
     guard session.canAddInput(input) else {

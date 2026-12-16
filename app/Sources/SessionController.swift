@@ -202,6 +202,11 @@ final class SessionController {
     let afterStop = AfterStopRunner()
     var voiceRoute: QuickVoiceRoute?
     private var voiceTake: Int?
+    /// Which mic the next take records. The app installs `mics.json`'s choice; the
+    /// default is the system's input, so a probe or a Mac with no list is unchanged.
+    var micChoice: () -> MicChoice = { .systemDefault }
+    /// How long a refused quick take's "No mic" pill stays before it fades.
+    private let noMicLinger: TimeInterval = 2.5
     /// The take whose after-stop step is still running; its pill must not fade.
     private var finishingTake: Int?
     /// The quick take whose Esc this session holds, while it records and while
@@ -481,6 +486,17 @@ final class SessionController {
         recorder.onExit = { [weak self] status in self?.recorderExited(status: status) }
         let voice = request.quick ? voiceRoute?.beginQuickTake(takeNumber) : nil
         if voice != nil { voiceTake = takeNumber }
+        // Another Mac's voice replaces the mic, so the list doesn't apply to it.
+        let mic = voice?.streamSource != nil ? MicChoice.systemDefault : micChoice()
+        if case let .none(reason, wanted) = mic {
+            if request.quick { return refuseQuickTake(reason: reason, wanted: wanted) }
+            let warning = PillMic()
+            warning.showsLabel = false
+            warning.status = .none(reason: reason)
+            pill.mic = warning
+        } else if case let .device(_, _, label) = mic {
+            pill.mic?.label = label
+        }
         do {
             try FileManager.default.createDirectory(
                 at: output.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -500,15 +516,30 @@ final class SessionController {
                 + (request.maxSide.map { " maxSide=\($0)" } ?? "")
                 + (request.events ? " events=\(eventsSidecarURL(for: output).lastPathComponent)" : "")
                 + (request.encoding.map { " codec=\($0.codec.rawValue) keyframe=\($0.keyframeSeconds)s" } ?? "")
+                + mic.logField
                 + (voice?.logField ?? ""))
             publishState()
             try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide,
-                                 events: request.events, encoding: request.encoding, audioSource: voice?.streamSource)
+                                 events: request.events, encoding: request.encoding, audioSource: voice?.streamSource, mic: mic)
         } catch {
             note("failed to start recorder: \(error.localizedDescription)")
             NSSound.beep()
             resolveStart(SessionResult(ok: false, state: "idle", error: "recorder_failed"))
             endSession()
+        }
+    }
+
+    /// None of the listed mics is connected: a quick take is only its voice, so it
+    /// records nothing. A beep and a short "No mic" pill say so before he speaks.
+    private func refuseQuickTake(reason: String, wanted: [String]) {
+        let take = takeNumber
+        Log.write("take", "take \(take): quick take refused, no mic (\(reason))")
+        effects.play(.failed)
+        endSession()
+        pill.show(.noMic(wanted: wanted))
+        DispatchQueue.main.asyncAfter(deadline: .now() + noMicLinger) { [weak self] in
+            guard let self, self.takeNumber == take else { return }
+            self.pill.fadeOut()
         }
     }
 
