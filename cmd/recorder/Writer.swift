@@ -87,6 +87,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
     private var armedReported = false
     private var takeCompleteFired = false
     private var sessionStartSeconds: Double = 0
+    /// Under `writerLock`.
+    private var sessionStartPTS: CMTime?
+    private var lastFramePTS: CMTime?
 
     init(outputURL: URL, outputW: Int, outputH: Int, bitrate: Int, codec: VideoCodec = .h264, keyframeSeconds: Double? = nil,
          withAudio: Bool, composer: Composer) throws {
@@ -135,6 +138,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
         }
         writer.startSession(atSourceTime: pts)
         sessionStartSeconds = CMTimeGetSeconds(pts)
+        sessionStartPTS = pts
         sessionStarted = true
         return true
     }
@@ -192,6 +196,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
 
         if videoInput.isReadyForMoreMediaData {
             if videoInput.append(composed) {
+                writerLock.withLock { lastFramePTS = pts }
                 events?.frameWritten(at: CMTimeGetSeconds(pts))
             } else {
                 writeDiagnostic(Data("video append failed: \(writer.error?.localizedDescription ?? "?")\n".utf8))
@@ -234,6 +239,27 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudio
             if !audioInput.append(sampleBuffer) {
                 writeDiagnostic(Data("audio append failed: \(writer.error?.localizedDescription ?? "?")\n".utf8))
             }
+        }
+    }
+
+    /// The first frame's pts, once the take has begun.
+    var sessionStartTime: CMTime? { writerLock.withLock { sessionStartPTS } }
+    /// Where the video track ends: the last written frame's pts plus one frame at 30 fps.
+    var videoEndTime: CMTime? {
+        writerLock.withLock { lastFramePTS.map { CMTimeAdd($0, CMTime(value: 1, timescale: 30)) } }
+    }
+
+    /// Stream audio, already placed between the take's first frame and its end by
+    /// `StreamAudioSource`. Not gated on arrival: it is written `hold` behind real
+    /// time, so its last buffers come after the gate has closed.
+    func appendStreamAudio(_ sampleBuffer: CMSampleBuffer) {
+        guard let audioInput, writerLock.withLock({ sessionStarted }) else { return }
+        if audioInput.isReadyForMoreMediaData {
+            if !audioInput.append(sampleBuffer) {
+                writeDiagnostic(Data("audio append failed: \(writer.error?.localizedDescription ?? "?")\n".utf8))
+            }
+        } else {
+            writeDiagnostic(Data("recorder: stream: the writer was not ready; \(CMSampleBufferGetNumSamples(sampleBuffer)) samples left out\n".utf8))
         }
     }
 }

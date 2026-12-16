@@ -16,10 +16,11 @@ fi
 ARCH="$(uname -m)"
 swiftc -O -target "$ARCH-apple-macosx15.0" "$TREE"/cmd/recorder/*.swift -o "$WORK/recorder" 2>"$WORK/build-recorder.log" \
   || { cat "$WORK/build-recorder.log"; exit 2; }
-swiftc -O -target "$ARCH-apple-macosx15.0" "$HERE/main.swift" "$HERE/events.swift" "$TREE/cmd/recorder/Sizing.swift" -o "$WORK/suite" 2>"$WORK/build-suite.log" \
+swiftc -O -target "$ARCH-apple-macosx15.0" "$HERE/main.swift" "$HERE/events.swift" "$HERE/stream.swift" "$TREE/cmd/recorder/Sizing.swift" -o "$WORK/suite" 2>"$WORK/build-suite.log" \
   || { cat "$WORK/build-suite.log"; exit 2; }
 mkdir "$WORK/takes"
 
 echo "== tree: $TREE (recorder built for $ARCH)"
 [[ -f "$TREE/cmd/recorder/Events.swift" ]] && export SUITE_TREE_HAS_EVENTS=1
+[[ -f "$TREE/cmd/recorder/Stream.swift" ]] && export SUITE_TREE_HAS_STREAM=1
 "$WORK/suite" "$WORK/recorder" "$WORK/takes"

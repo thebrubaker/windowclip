@@ -8,12 +8,18 @@ enum AudioSourceChoice: Equatable {
     case microphone
     /// A 440 Hz sine whose RMS is `dBFS`, or digital silence when nil.
     case synthetic(dBFS: Float?)
+    /// Another machine's voice, relayed by the app over this unix socket (`StreamAudioSource`).
+    case stream(path: String)
 
     static let syntheticToneDefault: Float = -20
 
     /// Nil for an unusable value; the caller exits 64.
     static func parse(_ raw: String?) -> AudioSourceChoice? {
         guard let raw, !raw.isEmpty else { return .microphone }
+        if raw.hasPrefix("stream:") {
+            let path = String(raw.dropFirst("stream:".count))
+            return path.isEmpty ? nil : .stream(path: path)
+        }
         let parts = raw.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.first == "synthetic", parts.count >= 2 else { return nil }
         switch (parts[1], parts.count) {
@@ -34,6 +40,7 @@ enum AudioSourceChoice: Equatable {
         case .microphone: return "microphone"
         case let .synthetic(level?): return String(format: "synthetic tone %.1f dBFS", level)
         case .synthetic(nil): return "synthetic silence"
+        case let .stream(path): return "stream \(path)"
         }
     }
 }

@@ -617,5 +617,12 @@ if ProcessInfo.processInfo.environment["SUITE_TREE_HAS_EVENTS"] == "1" {
 } else {
     print("events sidecar: this tree has no cmd/recorder/Events.swift, skipped")
 }
+if ProcessInfo.processInfo.environment["SUITE_TREE_HAS_STREAM"] == "1" {
+    for test in [streamAligned, streamLateAndGap, streamTail, streamDrop, streamUnreachable] {
+        do { try test() } catch { check("case ran", false, "\(error)") }
+    }
+} else {
+    print("stream audio: this tree has no cmd/recorder/Stream.swift, skipped")
+}
 print("recorder suite: \(failures) failing, \(expectedFailures) known failing, \(unexpectedPasses) unexpectedly passing")
 exit(failures == 0 && unexpectedPasses == 0 ? 0 : 1)

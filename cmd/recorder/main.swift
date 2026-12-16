@@ -25,6 +25,12 @@
 //                              for the microphone, which is never opened. It
 //                              is written to the file like mic audio, and
 //                              overrides RECORDER_NO_AUDIO.
+//   RECORDER_AUDIO_SOURCE=stream:<socket path>
+//                            — another machine's voice, relayed by the app on
+//                              this unix socket in place of the microphone
+//                              (Stream.swift has the frame format). Placed by
+//                              pts, silence where nothing arrived; also
+//                              overrides RECORDER_NO_AUDIO.
 //   RECORDER_EXCLUDE_PID=<n> — display capture leaves this process's windows
 //                              out of the frames (the app passes its own pid,
 //                              so its pill never appears in a screen recording)
@@ -130,7 +136,7 @@ let partialURL = partialPath(for: outputPath, pid: getpid())
 let excludedPID = ProcessInfo.processInfo.environment["RECORDER_EXCLUDE_PID"].flatMap { pid_t($0) }
 let audioSource: AudioSourceChoice = {
     guard let choice = AudioSourceChoice.parse(ProcessInfo.processInfo.environment["RECORDER_AUDIO_SOURCE"]) else {
-        writeDiagnostic(Data("recorder: RECORDER_AUDIO_SOURCE must be synthetic:tone, synthetic:tone:<dBFS from -100 to 0> or synthetic:silence\n".utf8))
+        writeDiagnostic(Data("recorder: RECORDER_AUDIO_SOURCE must be synthetic:tone, synthetic:tone:<dBFS from -100 to 0>, synthetic:silence or stream:<socket path>\n".utf8))
         exit(64)
     }
     return choice
@@ -255,6 +261,7 @@ func run() async throws {
 
     var audioSession: AVCaptureSession? = nil
     var syntheticAudio: SyntheticAudioSource? = nil
+    var streamAudio: StreamAudioSource? = nil
     var audioObservers: [NSObjectProtocol] = []
     let micLost: (String) -> Void = { reason in
         writeDiagnostic(Data("recorder: mic lost: \(reason)\n".utf8))
@@ -267,6 +274,9 @@ func run() async throws {
             let queue = DispatchQueue(label: "windowclip.recorder.audio", qos: .userInteractive)
             syntheticAudio = try SyntheticAudioSource(dBFS: level, queue: queue) { recorder.handleAudio($0) }
             announceMic(audioSource.deviceName)
+        case let .stream(path):
+            let queue = DispatchQueue(label: "windowclip.recorder.audio", qos: .userInteractive)
+            streamAudio = try StreamAudioSource(path: path, queue: queue, recorder: recorder, emit: emitLifecycle)
         case .microphone:
             do {
                 let (session, device) = try setupAudioCapture(recorder: recorder)
@@ -407,6 +417,7 @@ func run() async throws {
     writeDiagnostic(Data("recorder: starting capture \(pxW)x\(pxH) → compose \(outW)x\(outH)\(probeSolidRed ? " [SOLID-RED PROBE]" : "")\(captureAudio ? " + \(audioSource == .microphone ? "mic" : audioSource.deviceName)" : " (no audio)") duration=\(durationS == 0 ? "open-ended" : "\(durationS)s")\n".utf8))
     audioSession?.startRunning()
     syntheticAudio?.startRunning()
+    streamAudio?.startRunning()
     recorder.events?.start()
     try await source.start()
 
@@ -431,6 +442,7 @@ func run() async throws {
     try await source.stop()
     audioSession?.stopRunning()
     syntheticAudio?.stopRunning()
+    streamAudio?.finish(at: recorder.videoEndTime ?? StreamAudioSource.hostNow())
     audioObservers.forEach(NotificationCenter.default.removeObserver)
 
     if stopLock.withLock({ discard }) {
