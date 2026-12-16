@@ -7,11 +7,14 @@ import Foundation
 /// The core holds every rule and does no IO, so it can be driven with any clock:
 /// - It pings the sender, fast until the clock is synced and then every 0.5 s,
 ///   which also keeps the link alive.
-/// - A new link or a new epoch starts the clock from nothing. Audio that comes
-///   before it is synced again is held (up to `heldLimit`) and sent once it is,
-///   never stamped with a stale offset. Audio of an epoch already left is dropped.
+/// - A new epoch starts the clock from nothing. Audio that comes before it is
+///   synced again is held (up to `heldLimit`) and sent once it is, never stamped
+///   with a stale offset. Audio of an epoch already left is dropped. A link that
+///   comes back under the same epoch is the same clock, and keeps its sync.
 /// - A lost link is an `L` to the recorder, whose socket stays open: a sender
 ///   that comes back within the take is sent `open` again and its voice lands in place.
+/// - It measures the sender's mic rate over each take (`VoiceRateMeter`), so
+///   the take log can say how far it runs from this Mac's host clock.
 final class VoiceRelayCore {
     enum Output: Equatable {
         case toSender(VoiceMessage)
@@ -38,9 +41,12 @@ final class VoiceRelayCore {
     private(set) var droppedStale = 0
     private(set) var droppedHeld = 0
 
+    private(set) var meter = VoiceRateMeter()
+
     func recorderConnected(take: UInt64) -> [Output] {
         self.take = take
         helloSent = false
+        meter = VoiceRateMeter()
         var out: [Output] = []
         if let senderName { out.append(.toRecorder(RecorderStreamFrame.hello(senderName))); helloSent = true }
         if senderUp { out.append(.toSender(.open(take: take))) }
@@ -57,8 +63,7 @@ final class VoiceRelayCore {
 
     func senderConnected(now: Int64) {
         senderUp = true
-        epoch = nil
-        clock.reset()
+        meter.breakRun()
         held = []
         heldCount = 0
         nextPing = now
@@ -66,7 +71,6 @@ final class VoiceRelayCore {
 
     func senderGone(reason: String) -> [Output] {
         senderUp = false
-        clock.reset()
         held = []
         heldCount = 0
         return take == nil ? [] : [.toRecorder(RecorderStreamFrame.lost("the sender went away: \(reason)"))]
@@ -99,6 +103,7 @@ final class VoiceRelayCore {
         case let .audio(epoch, pts, rate, samples):
             guard !leftEpochs.contains(epoch) else { droppedStale += 1; return [] }
             adopt(epoch)
+            if take != nil { meter.add(pts: pts, samples: samples.count) }
             guard clock.isSynced else {
                 hold(pts: pts, rate: rate, samples: samples)
                 return []
@@ -116,9 +121,23 @@ final class VoiceRelayCore {
         if let epoch { leftEpochs.insert(epoch) }
         epoch = new
         clock = ClockEstimator()
+        meter.breakRun()
         held = []
         heldCount = 0
         nextPing = 0
+    }
+
+    /// The take's mic rate as a take-log line, or nil with too little audio.
+    func rateLine() -> String? {
+        guard let vsSender = meter.ppm else { return nil }
+        let seconds = String(format: "%.1f", meter.seconds)
+        guard let rate = clock.model?.rate, clock.samples.count > 1,
+              let first = clock.samples.first, let last = clock.samples.last,
+              last.relayMid - first.relayMid >= ClockEstimator.spanForRate else {
+            return String(format: "voice rate: mic=? vs-sender=%+.1fppm sender-clock=unfit audio=%@s", vsSender, seconds)
+        }
+        return String(format: "voice rate: mic=%+.1fppm vs-sender=%+.1fppm sender-clock=%+.1fppm audio=%@s",
+                      vsSender + rate * 1e6, vsSender, rate * 1e6, seconds)
     }
 
     private func hold(pts: Int64, rate: UInt32, samples: [Int16]) {
@@ -145,32 +164,26 @@ final class VoiceRelayCore {
     }
 }
 
-/// The relay's IO: a unix socket the recorder connects to (it must listen
-/// before the recorder is spawned), and a sender link handed in as a connected
-/// fd. Everything the core sees runs on one queue; each read is stamped with
-/// the clock as it returns, before it waits for the queue.
+/// The relay's IO. It lives as long as the sender's link, which is handed in
+/// as a connected fd and pinged all along, so a take starts on a warm clock.
+/// Each take gets its own unix socket for the recorder (`beginTake`, before the
+/// recorder is spawned). Everything the core sees runs on one queue; each read
+/// is stamped with the clock as it returns, before it waits for the queue.
 final class VoiceRelay {
-    let socketPath: String
-    let take: UInt64
     private let clock: () -> Int64
     private let note: (String) -> Void
     private let queue = DispatchQueue(label: "windowclip.voice.relay")
     private let core = VoiceRelayCore()
-    private var listener: Int32 = -1
     private var recorder: Int32 = -1
     private var sender: Int32 = -1
     private var timer: DispatchSourceTimer?
 
-    init(socketPath: String, take: UInt64, clock: @escaping () -> Int64 = hostNanos, note: @escaping (String) -> Void = { _ in }) {
-        self.socketPath = socketPath
-        self.take = take
+    init(clock: @escaping () -> Int64 = hostNanos, note: @escaping (String) -> Void = { _ in }) {
         self.clock = clock
         self.note = note
     }
 
-    /// Listens for the recorder and starts pinging whichever sender is attached.
-    func start() throws {
-        listener = try unixListen(socketPath)
+    func start() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(5), leeway: .milliseconds(1))
         timer.setEventHandler { [weak self] in
@@ -179,18 +192,30 @@ final class VoiceRelay {
         }
         self.timer = timer
         timer.resume()
-        let listener = listener
+    }
+
+    /// Listens on `socketPath` for this take's recorder. When it hangs up, the
+    /// take is closed on the sender and its rate line goes to `note`.
+    func beginTake(socketPath: String, take: UInt64) throws {
+        let listener = try unixListen(socketPath)
         Thread { [weak self] in
             let fd = accept(listener, nil, nil)
+            close(listener)
+            unlink(socketPath)
             guard fd >= 0, let self else { return }
             noSigpipe(fd)
             queue.sync {
                 self.recorder = fd
-                self.perform(self.core.recorderConnected(take: self.take))
+                self.perform(self.core.recorderConnected(take: take))
             }
             var byte: UInt8 = 0
             while read(fd, &byte, 1) > 0 {}
-            queue.sync { self.perform(self.core.recorderGone()) }
+            queue.sync {
+                self.perform(self.core.recorderGone())
+                if let line = self.core.rateLine() { self.note(line) }
+                if self.recorder == fd { self.recorder = -1 }
+            }
+            close(fd)
         }.start()
     }
 
@@ -211,7 +236,6 @@ final class VoiceRelay {
             timer = nil
             if sender >= 0 { shutdown(sender, SHUT_RDWR) }
             if recorder >= 0 { shutdown(recorder, SHUT_RDWR) }
-            if listener >= 0 { close(listener); listener = -1; unlink(socketPath) }
         }
     }
 
@@ -219,6 +243,9 @@ final class VoiceRelay {
     func counters() -> (relayed: Int, stale: Int, held: Int) {
         queue.sync { (core.relayedPackets, core.droppedStale, core.droppedHeld) }
     }
+
+    var isSynced: Bool { queue.sync { core.clock.isSynced } }
+    var clockRatePPM: Double? { queue.sync { core.clock.model.map { $0.rate * 1e6 } } }
 
     private func readSender(_ fd: Int32) {
         var parser = VoiceWireParser()
@@ -287,4 +314,45 @@ func unixListen(_ path: String) throws -> Int32 {
         throw NSError(domain: "voice", code: 2, userInfo: [NSLocalizedDescriptionKey: "cannot listen on \(path): \(reason)"])
     }
     return fd
+}
+
+/// How fast the sender's mic runs, from its own packets: a least-squares line of
+/// pts (on the sender's clock) against the running sample count, pooled over
+/// unbroken runs. A run breaks at a new link, a new epoch, or a pts that lands
+/// more than 20 ms from where the samples say it should. Against this Mac's
+/// clock, the rate adds the sender clock's own rate from `ClockEstimator`.
+struct VoiceRateMeter {
+    static let nominal = 1e9 / 48_000
+    static let breakAt = 20_000_000.0
+    private var origin: Int64?
+    private var index = 0.0
+    private var n = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0
+    private var pooledSxx = 0.0, pooledSxy = 0.0
+    private(set) var seconds = 0.0
+
+    mutating func breakRun() {
+        if n >= 2 {
+            pooledSxx += sxx - sx * sx / n
+            pooledSxy += sxy - sx * sy / n
+        }
+        origin = nil
+        index = 0; n = 0; sx = 0; sy = 0; sxx = 0; sxy = 0
+    }
+
+    mutating func add(pts: Int64, samples: Int) {
+        if let origin, abs(Double(pts - origin) - index * Self.nominal) > Self.breakAt { breakRun() }
+        if origin == nil { origin = pts }
+        let y = Double(pts - origin!)
+        n += 1; sx += index; sy += y; sxx += index * index; sxy += index * y
+        index += Double(samples)
+        seconds += Double(samples) / 48_000
+    }
+
+    /// Parts per million fast against the sender's host clock; nil under 1 s of audio.
+    var ppm: Double? {
+        var m = self
+        m.breakRun()
+        guard m.pooledSxx > 0, seconds >= 1 else { return nil }
+        return (Self.nominal / (m.pooledSxy / m.pooledSxx) - 1) * 1e6
+    }
 }

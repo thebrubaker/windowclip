@@ -8,6 +8,7 @@
 #   paste     auto-paste's ⌘V key per layout and its rule; posts nothing
 #   retention quick-take retention's ledger, checks and deletes, on scratch files
 #   voice     remote voice's wire, clock sync and relay rules; no sockets
+#   voice-loopback  a fake m3 → the relay → the real recorder, on socketpairs
 #   clickzoom the Remotion render check; renders video, so only with --clickzoom,
 #             and on stella or legion-tower rather than the m3
 # Nothing here records a screen, launches the app or touches its socket.
@@ -40,6 +41,7 @@ run shortcut "$HERE/shortcut-suite/run.sh"
 run paste "$HERE/paste-suite/run.sh"
 run retention "$HERE/retention-suite/run.sh"
 run voice "$HERE/voice-suite/run.sh"
+run voice-loopback "$HERE/voice-suite/loopback.sh"
 if [[ $clickzoom == 1 ]]; then
   run clickzoom bash -c "cd '$REPO' && bun run test/run-tests.ts"
 fi

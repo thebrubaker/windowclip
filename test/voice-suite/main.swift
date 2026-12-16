@@ -305,12 +305,11 @@ func relay() {
     let back = core.receive(.hello(version: 1, epoch: 2, name: "MacBook Air Microphone"), now: now)
     check("a sender back within the take is told to open it again, with no second H",
           toSender(back) == [.open(take: 7)] && recorderFrames(back).isEmpty, "\(back)")
-    let backAt = now
-    let beforeSync = core.receive(.audio(epoch: 2, pts: woke.at(backAt), rate: 48_000, samples: [3]), now: now)
-    let afterSync = recorderFrames(pongs(core, from: &now, until: { $0.clock.isSynced }, sender: woke, epoch: 2))
-    check("after a reconnect, even under the same epoch, audio waits for a fresh sync and lands in place",
-          recorderFrames(beforeSync).isEmpty && afterSync.count == 1 && afterSync[0].pts.map { abs($0 - backAt) <= ms / 10 } == true,
-          "\(afterSync.count) frames")
+    let backAt = now + 10 * ms
+    let resumed = recorderFrames(core.receive(.audio(epoch: 2, pts: woke.at(backAt), rate: 48_000, samples: [3]), now: backAt + 30 * ms))
+    check("a link back under the same epoch is the same clock: its audio lands at once, in place",
+          resumed.count == 1 && resumed[0].pts.map { abs($0 - backAt) <= ms / 10 } == true,
+          "\(resumed.count) frames, \(resumed.first?.pts.map { f(Double($0 - backAt) / 1e6) } ?? "none") ms off")
 
     var overflow = 0
     let late = VoiceRelayCore()
@@ -329,8 +328,57 @@ func relay() {
     check("after the take, nothing reaches the recorder", recorderFrames(after).isEmpty, "")
 }
 
+// MARK: Mic rate
+
+/// A mic `micPPM` fast against real time, stamped by a sender clock `clockPPM` fast,
+/// in 10 ms packets with a 0.6 s gap; the meter must read the mic against the sender.
+func rate() {
+    print("rate: the sender's mic against its own clock")
+    for (mic, clockPPM) in [(300.0, 200.0), (-45.0, 0.0), (0.0, -120.0)] {
+        var meter = VoiceRateMeter()
+        let sender = SenderClock(origin: 1_000 * s, offset: 777 * s, ppm: clockPPM)
+        var real = 1_000.0
+        var emitted = 0
+        while emitted < 48_000 * 60 {
+            if emitted == 48_000 * 20 { meter.breakRun(); real += 0.6 }
+            meter.add(pts: sender.at(Int64(real * 1e9)), samples: 480)
+            real += 480 / (48_000 * (1 + mic * 1e-6))
+            emitted += 480
+        }
+        let read = meter.ppm ?? .nan
+        check("mic \(f(mic)) ppm fast, sender clock \(f(clockPPM)) ppm: the meter reads \(f(mic - clockPPM)) against the sender, within 1 ppm",
+              abs(read - (mic - clockPPM)) < 1, "read \(f(read)) ppm over \(f(meter.seconds)) s")
+    }
+    var short = VoiceRateMeter()
+    short.add(pts: 0, samples: 480)
+    check("under 1 s of audio there is no reading", short.ppm == nil, "")
+
+    let origin: Int64 = 70_000 * s
+    let clockPPM = 200.0, mic = 300.0
+    let sender = SenderClock(origin: origin, offset: 5 * s, ppm: clockPPM)
+    let core = VoiceRelayCore()
+    _ = core.recorderConnected(take: 3)
+    core.senderConnected(now: origin)
+    _ = core.receive(.hello(version: 1, epoch: 4, name: "x"), now: origin)
+    var now = origin
+    var real = Double(origin)
+    for _ in 0..<60 {
+        _ = pongs(core, from: &now, until: { _ in true }, sender: sender, epoch: 4, limit: 1)
+        let until = now + 500 * ms
+        while Int64(real) < until {
+            _ = core.receive(.audio(epoch: 4, pts: sender.at(Int64(real)), rate: 48_000, samples: Array(repeating: 0, count: 480)), now: Int64(real))
+            real += 480 / (48_000 * (1 + mic * 1e-6)) * 1e9
+        }
+        now = until
+    }
+    let line = core.rateLine() ?? "none"
+    let micRead = line.split(separator: " ").first { $0.hasPrefix("mic=") }.flatMap { Double($0.dropFirst(4).dropLast(3)) } ?? .nan
+    check("the take's rate line reads the mic against this Mac's clock (\(f(mic)) ppm) within 10 ppm", abs(micRead - mic) < 10, line)
+}
+
 wire()
 clockSync()
 relay()
+rate()
 print("voice suite: \(failures) failing")
 exit(failures == 0 ? 0 : 1)
