@@ -12,6 +12,11 @@ import Foundation
     let out = URL(fileURLWithPath: "\(scratch)/take.mp4")
     let pill = PillController()
     let s = SessionController(pill: pill)
+    // SESSION_PROBE_CASES=voice: the remote-voice cases alone, for env-compare.sh.
+    if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "voice" {
+        voiceCasesB(s, scratch: scratch)
+        return dumpLog()
+    }
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: out) { _ in }
     pump(3.6); s.requestStop { _ in }; pump(1.0)
@@ -42,6 +47,7 @@ import Foundation
     eventsCasesB(s, scratch: scratch)
     retentionCasesB(s, scratch: scratch)
     homeCasesB(s, scratch: scratch)
+    voiceCasesB(s, scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }

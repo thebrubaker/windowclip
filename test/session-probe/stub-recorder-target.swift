@@ -5,7 +5,7 @@ extension Recorder {
     static var eventsAsked: [Bool] = []
     static var encodings: [TakeEncoding?] = []
     func prepare(target: CaptureTarget, output: URL, background: URL?, maxSide: Int? = nil, events: Bool = false,
-                 encoding: TakeEncoding? = nil) throws {
+                 encoding: TakeEncoding? = nil, audioSource: String? = nil) throws {
         Recorder.targets.append(target.recorderArgument)
         Recorder.maxSides.append(maxSide)
         Recorder.eventsAsked.append(events)

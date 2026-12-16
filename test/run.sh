@@ -9,6 +9,8 @@
 #   retention quick-take retention's ledger, checks and deletes, on scratch files
 #   voice     remote voice's wire, clock sync and relay rules; no sockets
 #   voice-loopback  a fake m3 → the relay → the real recorder, on socketpairs
+#   voice-receiver  the mini's receiver on 127.0.0.1: link, guard, take sockets
+#   env-compare     a quick take with no receiver gives the recorder 65f42ee's env
 #   clickzoom the Remotion render check; renders video, so only with --clickzoom,
 #             and on stella or legion-tower rather than the m3
 # Nothing here records a screen, launches the app or touches its socket.
@@ -42,6 +44,8 @@ run paste "$HERE/paste-suite/run.sh"
 run retention "$HERE/retention-suite/run.sh"
 run voice "$HERE/voice-suite/run.sh"
 run voice-loopback "$HERE/voice-suite/loopback.sh"
+run voice-receiver "$HERE/voice-suite/receiver.sh"
+run env-compare "$HERE/session-probe/env-compare.sh"
 if [[ $clickzoom == 1 ]]; then
   run clickzoom bash -c "cd '$REPO' && bun run test/run-tests.ts"
 fi

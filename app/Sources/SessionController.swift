@@ -98,6 +98,32 @@ struct TakePlan {
     }
 }
 
+/// Where a quick take's voice comes from, when remote voice is configured.
+enum QuickVoice: Equatable {
+    case remote(source: String, from: String)
+    case local(reason: String)
+
+    var streamSource: String? {
+        if case let .remote(source, _) = self { return source }
+        return nil
+    }
+
+    var logField: String {
+        switch self {
+        case let .remote(_, from): return " voice=remote (from: \(from))"
+        case let .local(reason): return " voice=local (\(reason))"
+        }
+    }
+}
+
+/// Remote voice for quick takes. Nil on the session: no receiver, and every take is today's.
+@MainActor protocol QuickVoiceRoute: AnyObject {
+    /// Before the recorder spawns.
+    func beginQuickTake(_ take: Int) -> QuickVoice
+    /// Once that recorder has exited, or the take never started.
+    func endQuickTake(_ take: Int)
+}
+
 /// What a control-surface caller learns about the session it asked for.
 struct SessionResult {
     var ok: Bool
@@ -174,6 +200,8 @@ final class SessionController {
     var quickSettings: () -> QuickRecordSettings = { QuickRecordSettings.load() }
     var quickDisplay: () -> CapturableDisplay? = { DisplayEnumerator.underPointer() }
     let afterStop = AfterStopRunner()
+    var voiceRoute: QuickVoiceRoute?
+    private var voiceTake: Int?
     /// The take whose after-stop step is still running; its pill must not fade.
     private var finishingTake: Int?
     /// The quick take whose Esc this session holds, while it records and while
@@ -451,6 +479,8 @@ final class SessionController {
         preparedOutput = output
         recorder.onArmed = { [weak self] in self?.recorderArmed() }
         recorder.onExit = { [weak self] status in self?.recorderExited(status: status) }
+        let voice = request.quick ? voiceRoute?.beginQuickTake(takeNumber) : nil
+        if voice != nil { voiceTake = takeNumber }
         do {
             try FileManager.default.createDirectory(
                 at: output.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -469,10 +499,11 @@ final class SessionController {
                 + (target.isDisplay ? " background=none (screen take)" : " background=\(background?.id ?? "<mesh gradient>") (from: \(backgroundOrigin))")
                 + (request.maxSide.map { " maxSide=\($0)" } ?? "")
                 + (request.events ? " events=\(eventsSidecarURL(for: output).lastPathComponent)" : "")
-                + (request.encoding.map { " codec=\($0.codec.rawValue) keyframe=\($0.keyframeSeconds)s" } ?? ""))
+                + (request.encoding.map { " codec=\($0.codec.rawValue) keyframe=\($0.keyframeSeconds)s" } ?? "")
+                + (voice?.logField ?? ""))
             publishState()
             try recorder.prepare(target: target, output: output, background: background?.url, maxSide: request.maxSide,
-                                 events: request.events, encoding: request.encoding)
+                                 events: request.events, encoding: request.encoding, audioSource: voice?.streamSource)
         } catch {
             note("failed to start recorder: \(error.localizedDescription)")
             NSSound.beep()
@@ -567,6 +598,7 @@ final class SessionController {
     }
 
     private func recorderExited(status: Int32) {
+        endVoice()
         // Dying while it was still warming is a failed session, not a save —
         // there is no take to report.
         guard phase == .recording else {
@@ -829,6 +861,7 @@ final class SessionController {
         armTimeoutWork?.cancel()
         armTimeoutWork = nil
         recorder.cancel()
+        endVoice()
         releaseQuickEscape()
         HotkeyManager.shared.unregister(.escape)
         pill.hide()
@@ -838,6 +871,12 @@ final class SessionController {
         // caller finds out its recording was overridden rather than completed.
         resolveStart(SessionResult(ok: false, state: "idle", cancelled: true, error: "cancelled"))
         resolveStop(SessionResult(ok: true, state: "idle", cancelled: true))
+    }
+
+    private func endVoice() {
+        guard let take = voiceTake else { return }
+        voiceTake = nil
+        voiceRoute?.endQuickTake(take)
     }
 
     private func clearRequest() {

@@ -62,6 +62,13 @@ if [[ -f "$SRC/QuickRetention.swift" ]]; then
 else
   RETENTION_B=("$HERE/b/retention-case-none.swift")
 fi
+if [[ -f "$SRC/VoiceReceiver.swift" ]]; then
+  VOICE_B=("$HERE/voice-support.swift" "$SRC"/Voice*.swift "$SRC/RemoteVoice.swift" "$HERE/b/voice-case.swift")
+elif [[ -f "$SRC/QuickRecord.swift" ]]; then
+  VOICE_B=("$HERE/voice-support.swift" "$HERE/b/voice-case-none.swift")
+else
+  VOICE_B=("$HERE/b/voice-case-none-quick.swift")
+fi
 if [[ -f "$SRC/PillMic.swift" ]]; then
   MIC=("$SRC/PillMic.swift" "$HERE/mic-pill-stub.swift"); MIC_A=("$HERE/a/mic-recorder-stub.swift"); MIC_B=("$HERE/b/mic-case.swift" "$HERE/b/esc-case.swift")
 else
@@ -71,7 +78,7 @@ fi
 swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "$HERE/a/main.swift" \
   ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" "${HOME_A[@]}" "${PASTE_A[@]}" ${MIC[@]+"${MIC[@]}"} ${MIC_A[@]+"${MIC_A[@]}"} "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
 swiftc -swift-version 5 -o "$WORK/probe-b" "$HERE/stubs.swift" "${API[@]}" "$HERE/b/main.swift" \
-  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${HOME_B[@]}" ${PASTE_B[@]+"${PASTE_B[@]}"} ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${RETENTION_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
+  ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${HOME_B[@]}" ${PASTE_B[@]+"${PASTE_B[@]}"} ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${RETENTION_B[@]}" "${VOICE_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }
 
 mkdir -p "$WORK/a" "$WORK/b/root/cmd/recorder"
 install -m 755 "$HERE/stand-in-recorder-$STANDIN.sh" "$WORK/b/root/cmd/recorder/recorder"

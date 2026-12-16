@@ -140,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         session?.shutdown()
+        (session?.voiceRoute as? RemoteVoiceRoute)?.receiver.stop()
         control?.stop()
     }
 
@@ -183,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.effects.keep = { QuickRetention.keep($0) }
         QuickRetention.start()
         registerQuickRecord(session: session, identity: identity)
+        session.voiceRoute = RemoteVoiceRoute.start()
 
         installStatusItem()
         Backgrounds.shared.warmThumbnails()
