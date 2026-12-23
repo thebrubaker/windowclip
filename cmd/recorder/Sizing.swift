@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 
 // 1920x1080 final output. Hardcoded for now — backgrounds and presets land later.
 let OUTPUT_W = 1920
@@ -27,6 +28,13 @@ func displayOutputSize(pixelWidth: Int, pixelHeight: Int, maxSide: Int? = nil,
     }
     let native = fit(side, side)
     return hardwareAccepts(native.width, native.height) ? native : fit(min(DISPLAY_FALLBACK_W, side), min(DISPLAY_FALLBACK_H, side))
+}
+
+/// A window's own pixels: its frame at the scale of the display it is on, which
+/// the filter knows. `NSScreen.main` may be another display at another scale.
+func windowCaptureSize(of filter: SCContentFilter, frame: CGRect) -> (width: Int, height: Int) {
+    let scale = CGFloat(filter.pointPixelScale)
+    return (Int(frame.width * scale), Int(frame.height * scale))
 }
 
 enum VideoCodec: String { case h264, hevc }

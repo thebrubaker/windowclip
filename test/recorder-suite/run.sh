@@ -16,7 +16,9 @@ fi
 ARCH="$(uname -m)"
 swiftc -O -target "$ARCH-apple-macosx15.0" "$TREE"/cmd/recorder/*.swift -o "$WORK/recorder" 2>"$WORK/build-recorder.log" \
   || { cat "$WORK/build-recorder.log"; exit 2; }
-swiftc -O -target "$ARCH-apple-macosx15.0" "$HERE/main.swift" "$HERE/events.swift" "$HERE/stream.swift" "$HERE/audio-read.swift" "$TREE/cmd/recorder/Sizing.swift" -o "$WORK/suite" 2>"$WORK/build-suite.log" \
+FLAGS=()
+grep -q 'func windowCaptureSize' "$TREE/cmd/recorder/Sizing.swift" && FLAGS=(-D WINDOW_SIZE)
+swiftc -O -target "$ARCH-apple-macosx15.0" ${FLAGS[@]+"${FLAGS[@]}"} "$HERE/main.swift" "$HERE/events.swift" "$HERE/stream.swift" "$HERE/audio-read.swift" "$TREE/cmd/recorder/Sizing.swift" -o "$WORK/suite" 2>"$WORK/build-suite.log" \
   || { cat "$WORK/build-suite.log"; exit 2; }
 mkdir "$WORK/takes"
 

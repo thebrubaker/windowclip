@@ -186,9 +186,11 @@ func windowCaptureSetup(windowID: CGWindowID, content: SCShareableContent) async
 
     writeDiagnostic(Data("recorder: target \(windowID) — \(target.owningApplication?.applicationName ?? "?") — \(target.title ?? "")\n".utf8))
 
-    let backingScale = NSScreen.main?.backingScaleFactor ?? 2.0
-    let pxW = Int(target.frame.width * backingScale)
-    let pxH = Int(target.frame.height * backingScale)
+    // Starts this process's window server connection. Without one, making a window's
+    // filter aborts the recorder (CGS_REQUIRE_INIT). Its scale is not used.
+    _ = NSScreen.main
+    let filter = SCContentFilter(desktopIndependentWindow: target)
+    let (pxW, pxH) = windowCaptureSize(of: filter, frame: target.frame)
 
     // Output dims:
     //   probe mode → match source so alpha-corner pixels are at a predictable
@@ -197,7 +199,6 @@ func windowCaptureSetup(windowID: CGWindowID, content: SCShareableContent) async
     let outW = probeSolidRed ? pxW : OUTPUT_W
     let outH = probeSolidRed ? pxH : OUTPUT_H
 
-    let filter = SCContentFilter(desktopIndependentWindow: target)
     let config = SCStreamConfiguration()
     config.width = pxW
     config.height = pxH

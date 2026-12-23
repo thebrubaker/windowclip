@@ -1,6 +1,7 @@
 import AudioToolbox
 import AVFoundation
 import Foundation
+import ScreenCaptureKit
 
 // Drives the real recorder binary on synthetic frames (RECORDER_SOURCE).
 //   recorder-suite <recorder binary> <scratch dir>
@@ -17,6 +18,13 @@ var unexpectedPasses = 0
 func check(_ name: String, _ ok: Bool, _ detail: String) {
     print("  \(ok ? "PASS" : "FAIL")  \(name): \(detail)")
     if !ok { failures += 1 }
+}
+
+/// A stand-in for ScreenCaptureKit's filter on a window, which needs a real window to exist.
+final class ScaledFilter: SCContentFilter {
+    private let scale: Float
+    init(scale: Float) { self.scale = scale; super.init() }
+    override var pointPixelScale: Float { scale }
 }
 
 /// A case that is known to fail until a later stage fixes it. It still runs, so
@@ -229,6 +237,13 @@ func sizeMath() {
         let got = displayOutputSize(pixelWidth: input.0, pixelHeight: input.1, hardwareAccepts: accepts)
         check("display \(input.0)x\(input.1) on \(encoder) encoder", got == want, "\(got.width)x\(got.height), want \(want.0)x\(want.1)")
     }
+    #if WINDOW_SIZE
+    // A window is sized by its own display's scale, whatever this Mac's main display is.
+    for (scale, want) in [(Float(1), (1200, 801)), (Float(2), (2400, 1602))] {
+        let got = windowCaptureSize(of: ScaledFilter(scale: scale), frame: CGRect(x: 0, y: 0, width: 1200, height: 801))
+        check("window 1200x801 pt on a \(scale)x display", got == want, "\(got.width)x\(got.height), want \(want.0)x\(want.1)")
+    }
+    #endif
     // RECORDER_MAX_SIDE (⌘⇧; quick takes): a smaller box, never a larger picture.
     let capped: [((Int, Int), Int, String, (Int, Int) -> Bool, (Int, Int))] = [
         ((3840, 2160), 1920, "any", any, (1920, 1080)),
