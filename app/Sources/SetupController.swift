@@ -110,6 +110,8 @@ final class SetupController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
+        // `window` outlives a close; AppKit's default would free it on the red button.
+        window.isReleasedWhenClosed = false
         window.title = "Windowclip Setup"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
