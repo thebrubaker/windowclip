@@ -21,6 +21,13 @@ enum PillState: Equatable {
     /// A quick take refused because none of the listed mics is connected. `wanted`
     /// is the list's labels in order. Nothing records, so there is no red dot.
     case noMic(wanted: [String])
+
+    var isLiveTake: Bool {
+        switch self {
+        case .starting, .countdown, .recording: true
+        case .saved, .finishing, .noMic: false
+        }
+    }
 }
 
 func formatClock(_ seconds: TimeInterval) -> String {

@@ -12,6 +12,22 @@ import SwiftUI
 final class PillPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// The pill is up for a take that is warming, counting down or recording.
+    fileprivate(set) var showsLiveTake = false
+
+    /// `NSApp.hide` gives focus back but takes every window with it. A live take's
+    /// pill stays; anything else hides as it always has.
+    static func hideAppKeepingLiveTake() {
+        guard let pill = NSApp.windows.lazy.compactMap({ $0 as? PillPanel }).first(where: \.showsLiveTake) else {
+            return NSApp.hide(nil)
+        }
+        pill.canHide = false
+        NSApp.hide(nil)
+        // Not left hidden: the pill's later states must behave as if setup never opened.
+        NSApp.unhideWithoutActivation()
+        pill.canHide = true
+    }
 }
 
 /// The pill window is inflated by `Theme.pillShadowMargin` on every side so the
@@ -88,6 +104,7 @@ final class PillController {
         // A fade still running from the last session must not hide this one.
         fadeToken += 1
         let panel = panel ?? makePanel()
+        panel.showsLiveTake = newState.isLiveTake
         hosting?.rootView = rootView()
         layout(panel)
         panel.alphaValue = 1
@@ -97,11 +114,13 @@ final class PillController {
     func update(_ newState: PillState) {
         guard panel != nil else { return show(newState) }
         state = newState
+        panel?.showsLiveTake = newState.isLiveTake
         hosting?.rootView = rootView()
         if let panel { layout(panel) }
     }
 
     func hide() {
+        panel?.showsLiveTake = false
         panel?.orderOut(nil)
         panel?.alphaValue = 1
     }
@@ -137,6 +156,7 @@ final class PillController {
     }
 
     func close() {
+        panel?.showsLiveTake = false
         panel?.orderOut(nil)
         panel = nil
         hosting = nil

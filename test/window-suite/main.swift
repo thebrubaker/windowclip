@@ -2,9 +2,20 @@ import AppKit
 import ObjectiveC
 import SwiftUI
 
-// The shipping SetupController, with AppKit's calls that show a window, take focus
-// or hide the app replaced before it is made. The window is built but never
-// ordered in.
+// The shipping PillController and SetupController, with AppKit's calls that show
+// a window, take focus or hide the app replaced before either is made. The panels
+// are built but never ordered in. That the pill really stays on screen through
+// hide and unhide is AppKit's part, and needs a real screen to see.
+
+enum SessionSource: Equatable {
+    case human
+    case agent(label: String)
+    var isAgent: Bool { self != .human }
+    var label: String? {
+        if case let .agent(label) = self { return label }
+        return nil
+    }
+}
 
 // The real one lives in PickerView.swift, which drags in the picker.
 struct VisualEffectBackground: View {
@@ -33,11 +44,18 @@ func replace(_ type: AnyClass, _ selector: Selector, _ block: Any) {
     method_setImplementation(method, imp_implementationWithBlock(block))
 }
 
+/// Each hide and unhide, with whether the pill's panel would go with it.
+var calls: [String] = []
+@MainActor func pillPanel() -> PillPanel? { NSApp.windows.lazy.compactMap { $0 as? PillPanel }.first }
+
 let one: @convention(block) (NSWindow) -> Void = { _ in }
 let two: @convention(block) (NSWindow, Any?) -> Void = { _, _ in }
 let activateIgnoring: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
 let activate: @convention(block) (NSApplication) -> Void = { _ in }
-let hide: @convention(block) (NSApplication, Any?) -> Void = { _, _ in }
+let hide: @convention(block) (NSApplication, Any?) -> Void = { _, _ in
+    MainActor.assumeIsolated { calls.append("hide(pill \(pillPanel()?.canHide == false ? "stays" : "goes"))") }
+}
+let unhide: @convention(block) (NSApplication) -> Void = { _ in calls.append("unhide") }
 
 /// Counts the setup windows freed.
 final class Tracker { deinit { freed += 1 } }
@@ -52,6 +70,43 @@ replace(NSWindow.self, #selector(NSWindow.orderFront(_:)), two)
 replace(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:)), activateIgnoring)
 replace(NSApplication.self, #selector(NSApplication.activate as (NSApplication) -> () -> Void), activate)
 replace(NSApplication.self, #selector(NSApplication.hide(_:)), hide)
+replace(NSApplication.self, #selector(NSApplication.unhideWithoutActivation), unhide)
+
+@MainActor func closingSetup(_ pill: PillController?) -> [String] {
+    let setup = SetupController()
+    setup.show()
+    calls = []
+    setup.close()
+    return calls
+}
+
+@MainActor func pillCases() {
+    let url = URL(fileURLWithPath: "/tmp/take.mp4")
+    let stays = ["hide(pill stays)", "unhide"], goes = ["hide(pill goes)"]
+    check("no pill yet: closing setup hides the app", closingSetup(nil) == goes, "\(calls)")
+
+    let pill = PillController()
+    let states: [(String, PillState, [String])] = [
+        ("starting", .starting, stays),
+        ("countdown", .countdown(remaining: 3, appName: "App"), stays),
+        ("recording", .recording(elapsed: 5), stays),
+        ("saved", .saved(url: url, duration: 5), goes),
+        ("transcribing", .finishing(url: url, duration: 5, status: "Transcribing…", done: false), goes),
+        ("no mic", .noMic(wanted: ["Mic"]), goes),
+    ]
+    for (name, state, want) in states {
+        for (how, set) in [("shown", pill.show), ("updated to", pill.update)] as [(String, (PillState) -> Void)] {
+            set(state)
+            let got = closingSetup(pill)
+            check("pill \(how) \(name), setup closes", got == want, "\(got), want \(want)")
+            check("pill \(how) \(name): the picker can still hide it afterwards", pillPanel()?.canHide == true)
+        }
+    }
+    pill.show(.recording(elapsed: 1))
+    pill.hide()
+    check("a take that ended: closing setup hides the app", closingSetup(pill) == goes, "\(calls)")
+    check("nothing was shown", NSApp.windows.allSatisfy { !$0.isVisible })
+}
 
 @MainActor func redButton() {
     let setup = SetupController()
@@ -78,6 +133,7 @@ replace(NSApplication.self, #selector(NSApplication.hide(_:)), hide)
 }
 
 MainActor.assumeIsolated {
+    pillCases()
     redButton()
 }
 finish()

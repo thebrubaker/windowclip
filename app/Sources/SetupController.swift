@@ -76,7 +76,7 @@ final class SetupController: NSObject, NSWindowDelegate {
         removeKeyMonitor()
         window?.orderOut(nil)
         // Hand focus back to whatever the user was actually using.
-        NSApp.hide(nil)
+        PillPanel.hideAppKeepingLiveTake()
     }
 
     // MARK: - Keyboard
