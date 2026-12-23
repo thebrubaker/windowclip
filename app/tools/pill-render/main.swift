@@ -172,8 +172,9 @@ struct GroupSheet: View {
     }
 }
 
-let take = URL(fileURLWithPath: "/Users/joel/Windowclip/2026-12-07/feedback-2026-12-07-134032.mp4")
-let plainTake = URL(fileURLWithPath: "/Users/joel/Desktop/recording-2026-12-07-134032.mp4")
+let home = FileManager.default.homeDirectoryForCurrentUser
+let take = home.appendingPathComponent("Windowclip/2026-12-07/feedback-2026-12-07-134032.mp4")
+let plainTake = home.appendingPathComponent("Desktop/recording-2026-12-07-134032.mp4")
 let takeLength: TimeInterval = 92.77
 let speakingLevels: [Double] = [-64, -58, -47, -41, -38, -44, -52, -40, -36, -39, -46, -55, -43, -37, -41]
 let quietLevels: [Double] = [-50, -57, -63, -66, -65, -67, -66, -64, -66, -67, -65, -66, -66, -64, -66]
