@@ -608,10 +608,8 @@ The capture pipeline below is the `--headless` topology — the CLI spawning the
 
 ## Architecture history
 
-This repo contains the trajectory of a few earlier attempts, kept as reference:
+The first compositor, built for a zoom-on-click feature, couldn't keep the alpha channel of its source video. The Core Image compositor in `cmd/recorder/` replaced it, and the old one is in the git history.
 
-- **`render/`** — original Remotion-based compositor. Worked for the initial zoom-on-click feature but couldn't preserve HEVC-with-alpha source video through its pipeline. Replaced by the Swift-side Core Image compositor in `cmd/recorder/`.
-- **`test/`** — synthetic pixel-sampling validation harness built for the abandoned zoom-on-click feature. Calibration grid + center-pixel color assertions. Pattern still useful if a similar visual feature comes back.
 - **`SHAPE-ui.md`** — design doc on why "Claude as the UI" beat building a SwiftUI app. Saved hours of work.
 
 ---
@@ -651,10 +649,9 @@ windowclip/
 │   ├── windows/               CGWindowListCopyWindowInfo enumeration (Swift)
 │   ├── recorder/              SCK + Core Image + AVAssetWriter pipeline (Swift)
 │   └── gradient-preview/      Standalone renderer for background variants (Swift)
-├── render/                    v1 Remotion compositor (backlogged)
 ├── src/
 │   └── cli.ts                 Bun CLI — drives the app; --headless direct-spawns
-├── test/                      v1 pixel-sampling validation harness
+├── test/                      Test suites; `test/run.sh` runs them all
 ├── SHAPE-ui.md                Design rationale for Claude-as-UI
 └── README.md                  this file
 ```

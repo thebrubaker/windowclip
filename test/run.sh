@@ -1,5 +1,5 @@
 #!/bin/bash
-# The test suite, one command:  test/run.sh [--clickzoom]   (also `bun run test`)
+# The test suite, one command:  test/run.sh   (also `bun run test`)
 #   session   the shipping SessionController and app Recorder against stubs
 #   recorder  the real recorder binary on synthetic frames
 #   identity  which folders, socket and log each copy resolves to (PLAN.md part D)
@@ -15,19 +15,10 @@
 #   voice-receiver  the mini's receiver on 127.0.0.1: link, guard, take sockets
 #   voice-sender    the m3's sender: keepalive, cap, toggle and Screen Sharing gate, mic refusals
 #   env-compare     a quick take with no receiver gives the recorder 65f42ee's env
-#   clickzoom the Remotion render check; renders video, so only with --clickzoom,
-#             and on stella or legion-tower rather than the m3
 # Nothing here records a screen, launches the app or touches its socket.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$HERE/.." && pwd)"
-clickzoom=0
-for arg in "$@"; do
-  case "$arg" in
-    --clickzoom) clickzoom=1 ;;
-    *) echo "usage: test/run.sh [--clickzoom]" >&2; exit 64 ;;
-  esac
-done
+[[ $# == 0 ]] || { echo "usage: test/run.sh" >&2; exit 64; }
 
 results=()
 run() {
@@ -53,12 +44,8 @@ run voice-loopback "$HERE/voice-suite/loopback.sh"
 run voice-receiver "$HERE/voice-suite/receiver.sh"
 run voice-sender "$HERE/voice-suite/sender.sh"
 run env-compare "$HERE/session-probe/env-compare.sh"
-if [[ $clickzoom == 1 ]]; then
-  run clickzoom bash -c "cd '$REPO' && bun run test/run-tests.ts"
-fi
 
 echo "### summary"
 printf '  %s\n' "${results[@]}"
-[[ $clickzoom == 1 ]] || echo "  skip  clickzoom (pass --clickzoom; heavy, run it on stella)"
 for r in "${results[@]}"; do [[ $r == FAIL* ]] && exit 1; done
 exit 0
