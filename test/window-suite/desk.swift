@@ -11,8 +11,8 @@ enum Fake {
         display: CapturableDisplay(id: 2, name: "Side Display", isMain: false, sizeInPoints: CGSize(width: 1000, height: 800)),
         frame: CGRect(x: 1440, y: 20, width: 1000, height: 800), visible: CGRect(x: 1440, y: 45, width: 1000, height: 775), scale: 1)
 
-    static func window(_ id: CGWindowID, _ app: String, _ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CapturableWindow {
-        CapturableWindow(id: id, app: app, title: title, pid: 1, bounds: CGRect(x: x, y: y, width: w, height: h))
+    static func window(_ id: CGWindowID, _ app: String, _ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, pid: pid_t = 1) -> CapturableWindow {
+        CapturableWindow(id: id, app: app, title: title, pid: pid, bounds: CGRect(x: x, y: y, width: w, height: h))
     }
 
     static let editor = window(11, "Editor", "main.swift", 100, 100, 600, 400)

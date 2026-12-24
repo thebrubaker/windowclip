@@ -190,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.showSetup()
             return false
         }
+        session.bringForward = { window in Task { await WindowRaiser().bringForward(window) } }
         session.effects = .live(pastes: identity.pastes)
         session.effects.keep = { QuickRetention.keep($0) }
         session.micChoice = { MicList.forNextTake() }

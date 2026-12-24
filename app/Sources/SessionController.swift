@@ -161,6 +161,9 @@ final class SessionController {
     /// whoever answers shows the way to fix it.
     var canRecordScreen: () -> Bool = { true }
 
+    /// Given each window a person picks. Moves nothing until the app installs it.
+    var bringForward: (CapturableWindow) -> Void = { _ in }
+
     private let picker = PickerController()
     private let pill: PillController
     private let recorder = Recorder()
@@ -228,7 +231,11 @@ final class SessionController {
         self.pill.onStop = { [weak self] in self?.stop(reason: "pill") }
         self.pill.onReveal = { [weak self] url in self?.reveal(url) }
         self.pill.onHoverChanged = { [weak self] hovering in self?.savedHoverChanged(hovering) }
-        picker.onPick = { [weak self] target in self?.beginCountdown(for: target, request: .human) }
+        picker.onPick = { [weak self] target in
+            guard let self else { return }
+            if case let .window(window) = target { bringForward(window) }
+            beginCountdown(for: target, request: .human)
+        }
         picker.onCancel = { [weak self] in self?.phase = .idle }
     }
 

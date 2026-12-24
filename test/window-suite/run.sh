@@ -12,6 +12,7 @@ WORK="$(mktemp -d /tmp/wc-window-suite.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 if [[ -f "$SRC/Pointing.swift" ]]; then
   PICKER=("$HERE"/{picker,desk}.swift "$SRC"/{PickerController,PickerHighlight,PickerBarView,Pointing,WindowPicture,CaptureTarget}.swift)
+  if [[ -f "$SRC/WindowRaiser.swift" ]]; then PICKER+=("$HERE/front.swift" "$SRC/WindowRaiser.swift"); else PICKER+=("$HERE/front-none.swift"); fi
 else
   PICKER=("$HERE/picker-none.swift" "$SRC"/{PickerController,PickerView,Thumbnails,CaptureTarget}.swift)
 fi

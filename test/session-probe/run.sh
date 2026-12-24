@@ -40,6 +40,11 @@ if grep -q canRecordScreen "$SRC/SessionController.swift"; then
 else
   GATE_CASE=("$HERE/a/gate-case-none.swift")
 fi
+if grep -q bringForward "$SRC/SessionController.swift"; then
+  FRONT_CASE=("$HERE/a/front-case.swift")
+else
+  FRONT_CASE=("$HERE/a/front-case-none.swift")
+fi
 if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
   [[ -f "$SRC/QuickShortcut.swift" ]] && QUICK+=("$SRC/QuickShortcut.swift")
@@ -87,7 +92,7 @@ else
   MICLIST=(); MICLIST_A=(); MICLIST_B=("$HERE/b/miclist-case-none.swift")
 fi
 
-swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "${GATE_CASE[@]}" "$HERE/a/main.swift" \
+swiftc -swift-version 5 -o "$WORK/probe-a" "$HERE/stubs.swift" "${API[@]}" "${STUB_RECORDER[@]}" "${DEV_CASE[@]}" "${STATE_CASE[@]}" "${GATE_CASE[@]}" "${FRONT_CASE[@]}" "$HERE/a/main.swift" \
   ${QUICK[@]+"${QUICK[@]}"} "${QUICK_A[@]}" "${HOME_A[@]}" "${PASTE_A[@]}" ${MIC[@]+"${MIC[@]}"} ${MIC_A[@]+"${MIC_A[@]}"} ${MICLIST[@]+"${MICLIST[@]}"} ${MICLIST_A[@]+"${MICLIST_A[@]}"} "${SHIM[@]}" "$SRC/SessionController.swift" 2>"$WORK/build-a.log" || { cat "$WORK/build-a.log"; exit 2; }
 swiftc -swift-version 5 -o "$WORK/probe-b" "$HERE/stubs.swift" "${API[@]}" "$HERE/b/main.swift" \
   ${QUICK[@]+"${QUICK[@]}"} "${QUICK_B[@]}" "${HOME_B[@]}" ${PASTE_B[@]+"${PASTE_B[@]}"} ${MIC[@]+"${MIC[@]}"} "${MIC_B[@]}" "${EVENTS_B[@]}" "${RETENTION_B[@]}" "${VOICE_B[@]}" ${MICLIST[@]+"${MICLIST[@]}"} "${MICLIST_B[@]}" "${SHIM[@]}" "$SRC/SessionController.swift" "$SRC/Recorder.swift" 2>"$WORK/build-b.log" || { cat "$WORK/build-b.log"; exit 2; }

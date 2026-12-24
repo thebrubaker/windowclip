@@ -17,7 +17,8 @@ enum SessionSource: Equatable {
     }
 }
 
-func note(_ message: String) {}
+var notes: [String] = []
+func note(_ message: String) { notes.append(message) }
 
 var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {
@@ -140,6 +141,7 @@ MainActor.assumeIsolated {
     redButton()
     pointingCases()
     pickerCases()
+    frontCases()
     stallCase()
 }
 finish()

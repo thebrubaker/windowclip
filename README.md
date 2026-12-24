@@ -68,9 +68,9 @@ macOS will also raise its **own** capture-consent dialog when a recording starts
 |---|---|---|---|
 | **Screen Recording** | Windowclip.app | ScreenCaptureKit needs this to capture window pixels | Recordings come out blank / black, no error |
 | **Microphone** | Windowclip.app | AVCaptureSession needs this for audio | Video has no audio track |
-| **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front | The text is copied but not pasted |
+| **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front, and a window you pick is brought to the front | The text is copied but not pasted. A picked window can stay behind another from the same app |
 
-Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted; the setup window doesn't ask for it, and nothing else in the app needs it. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
+Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted; the setup window doesn't ask for it, and picking a window uses it only if it's already granted. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
 
 **`--headless` is the exception.** It bypasses the app and spawns the recorder inside your shell, so the grants it needs are the ones on *your terminal app* (Terminal, iTerm, cmux…) — Screen Recording and Microphone as above, plus **Accessibility** and **Input Monitoring** for the click/cursor track. Input Monitoring doesn't take effect until you restart the terminal. Consolidating onto the app is precisely what makes this table shorter for everyone else.
 
@@ -202,7 +202,7 @@ touches a file that was already at that path.
 |------|--------------|
 | `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar sits at the bottom |
 | Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
-| Click or `↩` | Records what is lit. The click never reaches the app beneath |
+| Click or `↩` | Records what is lit, and brings a window to the front with the keyboard. The click never reaches the app beneath |
 | `⇥`, or the bar's windows button | Every window spreads out side by side, so one hidden behind others can be picked. The button is there only when a window is hidden |
 | `←→↑↓` | Move from window to window while they are spread out |
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
@@ -220,10 +220,19 @@ while you're reaching for it. Moving off restarts the timer.
 `esc` cancels at any point. Cancelling the countdown writes nothing at all;
 cancelling a recording stops the recorder and deletes the partial file.
 
-**Hidden windows.** The spread shows each window as it looks at that moment, with
-its title under the one you point at. Those pictures are taken when it opens and
-dropped when it closes. A window counts as hidden when less than a quarter of it
-shows.
+**Hidden windows.** The spread shows what each window last drew, with its title
+under the one you point at. Those pictures are taken when it opens and dropped when
+it closes. A window counts as hidden when less than a quarter of it shows.
+
+Chrome stops drawing a window about a second after it is covered, so its picture is
+from that moment, and it would record as a still. Picking it brings it to the front,
+and it is moving again before the countdown ends.
+
+Bringing one exact window forward needs **Accessibility**. Without it Windowclip can
+only bring the app forward, and the app puts its own first window on top. If that
+covers the one you picked, the take still starts, and a Chrome window records as a
+still. The log says which happened. A take started by Claude or the CLI never moves
+your windows, and neither does recording the whole screen.
 
 **Recording the whole screen.** Click the bar's display button, or bare desktop, or
 choose **Record Entire Screen…** in the menu, where any click picks the display it

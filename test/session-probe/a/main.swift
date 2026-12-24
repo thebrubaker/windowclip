@@ -32,6 +32,7 @@ import Foundation
     check("second hotkey take output", Recorder.prepares.last!.output == Recorder.defaultPath, Recorder.prepares.last!.output)
     screenTakeThenHotkeyTake(s, pill, w, scratch: scratch)
     gateCases(s)
+    frontCases(s, w, scratch: scratch)
     devCommandCases(s, w)
     stateFileCases(s, w, scratch: scratch)
     quickCases(s, pill, w, scratch: scratch)
