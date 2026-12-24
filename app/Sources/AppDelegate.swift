@@ -524,8 +524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissions.isEnabled = true
         menu.addItem(permissions)
 
-        if showsAllowAutoPaste {
-            let allow = NSMenuItem(title: "Allow Auto-Paste…", action: #selector(allowAutoPaste), keyEquivalent: "")
+        if AppIdentity.current.pastes && !AutoPaste.hasAccess {
+            let allow = NSMenuItem(title: "Allow Accessibility…", action: #selector(allowAccessibility), keyEquivalent: "")
             allow.target = self
             allow.isEnabled = true
             menu.addItem(allow)
@@ -656,27 +656,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(folder)
     }
 
-    /// Summoned on demand, so the window is reachable when everything is already
-    /// granted — the launch gate deliberately won't show it then.
-    /// Quick takes would paste but macOS hasn't given the app Accessibility.
-    private var showsAllowAutoPaste: Bool {
-        let settings = QuickRecordSettings.load()
-        return AppIdentity.current.pastes && settings.enabled && settings.paste && !AutoPaste.hasAccess
-    }
-
-    /// The first time, macOS's own prompt, which also lists the app in Settings;
-    /// after that the prompt won't come again, so the Settings pane itself.
-    @objc private func allowAutoPaste() {
+    /// Auto-paste needs it, and so does bringing one exact window forward. The first time
+    /// this is macOS's own prompt, which also lists the app in Settings; after that the
+    /// prompt won't come again, so it is the Settings pane itself.
+    @objc private func allowAccessibility() {
         if AutoPaste.asked {
-            Log.write("app", "Allow Auto-Paste: opening \(AutoPaste.settingsURL.absoluteString)")
+            Log.write("app", "Allow Accessibility: opening \(AutoPaste.settingsURL.absoluteString)")
             NSWorkspace.shared.open(AutoPaste.settingsURL)
         } else {
-            Log.write("app", "Allow Auto-Paste: asking macOS for Accessibility")
+            Log.write("app", "Allow Accessibility: asking macOS")
             AutoPaste.markAsked()
             AutoPaste.askForAccess()
         }
     }
 
+    /// Summoned on demand, so the window is reachable when everything is already
+    /// granted — the launch gate deliberately won't show it then.
     @objc private func showSetupFromMenu() {
         showSetup()
     }

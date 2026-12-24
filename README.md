@@ -70,7 +70,7 @@ macOS will also raise its **own** capture-consent dialog when a recording starts
 | **Microphone** | Windowclip.app | AVCaptureSession needs this for audio | Video has no audio track |
 | **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front, and a window you pick is brought to the front | The text is copied but not pasted. A picked window can stay behind another from the same app |
 
-Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted; the setup window doesn't ask for it, and picking a window uses it only if it's already granted. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
+Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted, or when you choose **Allow Accessibility…** in the status menu, which is there until it's granted. The setup window doesn't ask for it, and neither does picking a window. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
 
 **`--headless` is the exception.** It bypasses the app and spawns the recorder inside your shell, so the grants it needs are the ones on *your terminal app* (Terminal, iTerm, cmux…) — Screen Recording and Microphone as above, plus **Accessibility** and **Input Monitoring** for the click/cursor track. Input Monitoring doesn't take effect until you restart the terminal. Consolidating onto the app is precisely what makes this table shorter for everyone else.
 
@@ -315,8 +315,8 @@ front. Posting a keystroke needs the **Accessibility** permission: the first qui
 take that would have pasted without it is copied as usual, then macOS asks once
 ("would like to control this computer using accessibility features"); turn
 Windowclip on in System Settings › Privacy & Security › Accessibility, and the
-next take pastes. After that, **Allow Auto-Paste…** in the status menu opens that
-pane. `windowclip quick --no-paste` (`"paste": false`) turns it off from the next
+next take pastes. Until then **Allow Accessibility…** in the status menu asks macOS,
+or opens that pane once it has asked. `windowclip quick --no-paste` (`"paste": false`) turns it off from the next
 take. The log says for every quick take whether it pasted and why not, and
 `windowclip doctor` reports `autoPaste`.
 
