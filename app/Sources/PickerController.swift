@@ -63,10 +63,9 @@ final class PickerController {
     }
 
     func close(cancelled: Bool) {
-        thumbnailTask?.cancel()
-        thumbnailTask = nil
         removeKeyMonitor()
         panel?.orderOut(nil)
+        dropThumbnails()
         // Hand focus back to whatever the user was actually using.
         NSApp.hide(nil)
         if cancelled { onCancel() }
@@ -74,11 +73,21 @@ final class PickerController {
 
     // MARK: - Thumbnails
 
-    private func startThumbnails() {
+    /// A picture belongs to one opening of the picker. Closing lets go of them
+    /// all, so the next opening can't show what was on screen before it.
+    private func dropThumbnails() {
         thumbnailTask?.cancel()
+        thumbnailTask = nil
+        model.thumbnails = [:]
+        model.displayThumbnails = [:]
+    }
+
+    private func startThumbnails() {
+        dropThumbnails()
         thumbnailTask = Task { [weak self] in
             guard let self else { return }
             await thumbnails.prepare()
+            if Task.isCancelled { return }
             if let error = thumbnails.lastError {
                 // Tripwire surface: this is what a missing Screen Recording grant
                 // looks like from inside the app.
@@ -87,16 +96,14 @@ final class PickerController {
                 return
             }
             for display in model.displays {
+                let image = await thumbnails.thumbnail(for: display)
                 if Task.isCancelled { return }
-                if let image = await thumbnails.thumbnail(for: display) {
-                    model.displayThumbnails[display.id] = image
-                }
+                model.displayThumbnails[display.id] = image
             }
             for window in model.windows {
+                let image = await thumbnails.thumbnail(for: window)
                 if Task.isCancelled { return }
-                if let image = await thumbnails.thumbnail(for: window) {
-                    model.thumbnails[window.id] = image
-                }
+                model.thumbnails[window.id] = image
             }
         }
     }

@@ -17,12 +17,6 @@ enum SessionSource: Equatable {
     }
 }
 
-// The real one lives in PickerView.swift, which drags in the picker.
-struct VisualEffectBackground: View {
-    let material: NSVisualEffectView.Material
-    var body: some View { Color.black }
-}
-
 func note(_ message: String) {}
 
 var failures = 0
@@ -135,5 +129,6 @@ replace(NSApplication.self, #selector(NSApplication.unhideWithoutActivation), un
 MainActor.assumeIsolated {
     pillCases()
     redButton()
+    pickerCases()
 }
 finish()

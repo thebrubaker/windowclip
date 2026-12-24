@@ -16,7 +16,6 @@ final class ThumbnailProvider {
     /// ~175pt wide, so 400px covers 2x with room to spare.
     private static let maxEdge: CGFloat = 400
 
-    private var cache: [CGWindowID: CGImage] = [:]
     private var shareable: SCShareableContent?
 
     /// Set when SCK refused — the caller surfaces it once rather than per window.
@@ -36,8 +35,6 @@ final class ThumbnailProvider {
             lastError = error.localizedDescription
         }
     }
-
-    func cached(_ id: CGWindowID) -> CGImage? { cache[id] }
 
     func thumbnail(for display: CapturableDisplay) async -> CGImage? {
         guard let shareable,
@@ -67,7 +64,6 @@ final class ThumbnailProvider {
     }
 
     func thumbnail(for window: CapturableWindow) async -> CGImage? {
-        if let hit = cache[window.id] { return hit }
         guard let shareable else { return nil }
         guard let target = shareable.windows.first(where: { $0.windowID == window.id }) else {
             return nil
@@ -84,11 +80,7 @@ final class ThumbnailProvider {
         config.captureResolution = .best
 
         do {
-            let image = try await SCScreenshotManager.captureImage(
-                contentFilter: filter, configuration: config
-            )
-            cache[window.id] = image
-            return image
+            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         } catch {
             lastError = error.localizedDescription
             return nil

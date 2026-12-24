@@ -8,7 +8,8 @@
 #   paste     auto-paste's ⌘V key per layout and its rule; posts nothing
 #   retention quick-take retention's ledger, checks and deletes, on scratch files
 #   voice     remote voice's wire, clock sync and relay rules; no sockets
-#   window    closing setup with a take live, and the red button; shows nothing
+#   window    closing setup with a take live, the red button, and which pictures the
+#             picker shows and keeps; shows nothing, reads no screen
 #   mic       mics.json's parse and choice, and the recorder's pick; opens no mic
 #   voice-loopback  a fake m3 → the relay → the real recorder, on socketpairs
 #   voice-receiver  the mini's receiver on 127.0.0.1: link, guard, take sockets
