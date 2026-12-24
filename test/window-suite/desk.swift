@@ -67,7 +67,7 @@ func pointingCases() {
     // The bar.
     let bar = at(Fake.onStack).bar!
     check("the bar sits where the pill does", bar.frame.midX == 720 && bar.frame.maxY == (830 - 805 * 0.04).rounded(), "\(bar.frame)")
-    check("with room for one button, in the middle", bar.frame.size == CGSize(width: 64, height: 84) && bar.button == CGRect(x: 698, y: bar.frame.midY - 22, width: 44, height: 44), "\(bar.button)")
+    check("with room for one button, in the middle", bar.frame.size == CGSize(width: 64, height: 64) && bar.button == CGRect(x: 698, y: bar.frame.midY - 22, width: 44, height: 44), "\(bar.button)")
     let side = at(Fake.onNotes).bar!
     check("the bar is on the display the pointer is on", side.frame.midX == 1940, "\(side.frame)")
     let onButton = CGPoint(x: bar.button.midX, y: bar.button.midY)

@@ -59,7 +59,7 @@ struct PickerBar: Equatable {
     let frame: CGRect
     var button: CGRect { frame.insetBy(dx: (frame.width - Self.buttonSize) / 2, dy: (frame.height - Self.buttonSize) / 2) }
 
-    static let size = CGSize(width: 64, height: 84)
+    static let size = CGSize(width: 64, height: 64)
     static let buttonSize: CGFloat = 44
 
     init(on screen: Desktop.Screen) {
