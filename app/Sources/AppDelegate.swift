@@ -593,6 +593,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.representedObject = background.id
         item.state = background.id == current?.id ? .on : .off
         item.image = Backgrounds.shared.thumbnail(for: background)
+        // Built with the macOS 27 SDK, menus there hide pictures unless told otherwise. Older SDKs lack the property.
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
+        #endif
         item.toolTip = background.url.path
         return item
     }
