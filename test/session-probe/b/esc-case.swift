@@ -37,9 +37,9 @@ import Foundation
     s.escape(); pump(0.3)
     let survived = s.phase == .recording
     s.quickToggle(); pump(2.0)
-    check("Esc presses 1.7 s apart don't cancel; the take saves, copies and enters recents",
+    check("Esc presses 1.7 s apart don't cancel; the take saves and copies",
           disarmed && survived && trashed.count == 1 && sink.copies.count == 1
-            && RecentRecordings.shared.saved.count == recents0 + 1 && !keys.held.contains(.escape),
+            && RecentRecordings.shared.saved.count == recents0 && !keys.held.contains(.escape),
           "disarmed=\(disarmed) survived=\(survived) trashed=\(trashed.count) copies=\(sink.copies.count) "
             + "recents+\(RecentRecordings.shared.saved.count - recents0)")
     pump(4.7)
@@ -55,7 +55,7 @@ import Foundation
     let made = takes().subtracting(before)
     check("double Esc during Transcribing ends the command; nothing copied, the take trashed, not in recents",
           transcribing && s.afterStop.running == nil && sink.copies.count == 1 && trashed.count == 2
-            && made.count == 1 && trashed.last == made.first && RecentRecordings.shared.saved.count == recents0 + 1
+            && made.count == 1 && trashed.last == made.first && RecentRecordings.shared.saved.count == recents0
             && s.phase == .idle && !keys.held.contains(.escape),
           "transcribing=\(transcribing) running=\(s.afterStop.running != nil) copies=\(sink.copies.count) trashed=\(trashed.count) "
             + "recents+\(RecentRecordings.shared.saved.count - recents0) phase=\(s.describe(s.phase))")

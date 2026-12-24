@@ -178,7 +178,8 @@ after its pill has faded.
 **Recent Recordings.** The menu lists the last five saves, newest first; clicking
 one reveals it in Finder, selected, exactly as clicking the saved pill's filename
 does. Every recording goes through the app — hotkey, CLI, Claude — so every one
-of them lands here, wherever `--output` pointed. Long names are middle-truncated
+of them lands here, wherever `--output` pointed. Quick takes (`⌘⇧;`) don't: they
+are sent as they are saved, and their videos may be deleted days later. Long names are middle-truncated
 so the timestamp (the part that tells two takes apart) survives. A recording
 you've since moved or thrown away stays listed, greyed and marked *— missing*,
 rather than silently vanishing or beeping at you. The history lives in

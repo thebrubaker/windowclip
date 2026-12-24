@@ -8,6 +8,7 @@
 // Recorded at save-time by SessionController, because every session — hotkey,
 // CLI, agent — funnels through the same app. There is no second place a
 // recording can come from, so there is no second place this has to be wired.
+// Quick takes are not recordings to keep, and SessionController leaves them out.
 //
 // Persisted as JSON next to the control socket rather than in UserDefaults:
 // the file is the verification surface (you can cat it after a relaunch and
@@ -34,7 +35,11 @@ final class RecentRecordings {
 
     init(storeURL: URL = RecentRecordings.defaultStoreURL) {
         self.storeURL = storeURL
-        self.entries = Self.load(from: storeURL)
+        let stored = Self.load(from: storeURL)
+        // Builds before DIG-3079 listed quick takes too. The file is rewritten
+        // because the doctor and the CLI read it, not this list.
+        entries = stored.filter { !QuickRecordSettings.namesQuickTake($0.url) }
+        if entries.count < stored.count { save() }
     }
 
     /// `~/Library/Application Support/Windowclip/recents.json`.

@@ -22,6 +22,11 @@ import Foundation
         micListCasesB(s, pill: pill, scratch: scratch)
         return dumpLog()
     }
+    // SESSION_PROBE_CASES=recents: what enters Recent Recordings, alone.
+    if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "recents" {
+        recentsCasesB(scratch: scratch)
+        return dumpLog()
+    }
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: out) { _ in }
     pump(3.6); s.requestStop { _ in }; pump(1.0)
@@ -54,6 +59,7 @@ import Foundation
     homeCasesB(s, scratch: scratch)
     voiceCasesB(s, scratch: scratch)
     micListCasesB(s, pill: pill, scratch: scratch)
+    recentsCasesB(scratch: scratch)
 
     let quitTake = URL(fileURLWithPath: "\(scratch)/quit.mp4")
     startWindowTake(s, w, source: .agent(label: "Claude"), output: quitTake) { _ in }

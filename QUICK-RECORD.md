@@ -36,6 +36,7 @@ Joel approved it on 2026-12-03 ("lets do it all", typed in the lead's session). 
   - Before capture (`.starting`) a double press is the ordinary countdown cancel: SIGUSR2, nothing written.
   - The log says `cancel requested (esc twice)` and then `cancelled; moved … to the Trash`, or `could not move … left in place`.
 - **Recents:** a quick take now enters recents when its after-stop step ends, not at save. A quit during Transcribing leaves that take out of recents, though its file stays on disk.
+  Superseded 2026-12-24 (DIG-3079): quick takes never enter recents. They were filling its five places, then going missing when retention deleted their videos. The list also drops, at launch, any a build before this one put there, by their path (`QuickRecordSettings.namesQuickTake`): `<quick-take home>/<day>/…<day>-<HHmmss>.mp4`. A take saved to a folder set in `quick-record.json` can't be told apart that way, so an old entry for one stays until newer recordings push it out.
 - **Code:**
   - `SessionController`: `quickEscapeTake`, `quickEscape`, `cancelQuick`, `trashCancelled` and `releaseQuickEscape`. Every exit path releases Esc; `beginCountdown` releases any held Esc before it claims for the new take.
   - `PillController.escapeArmed` and `PillView` (`escapeArmed`).

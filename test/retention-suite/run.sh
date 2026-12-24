@@ -1,7 +1,7 @@
 #!/bin/bash
 # Quick-take retention: test/retention-suite/run.sh [tree]
-#   the ledger, the checks that keep a video, and the deletes, on files the suite
-#   makes in a scratch folder. It names that folder to every pass, so nothing in
+#   the ledger, the checks that keep a video, the deletes, and quick takes leaving
+#   an old Recent Recordings list, on files the suite makes in a scratch folder. It names that folder to every pass, so nothing in
 #   the user's quick-take folder is read or touched.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,8 +14,8 @@ if [[ ! -f "$SRC/QuickRetention.swift" ]]; then
 fi
 "$TREE/app/identity.sh" swift > "$WORK/IdentityTable.swift" || exit 2
 clang -o "$WORK/holder" "$HERE/holder.c" 2>"$WORK/build-holder.log" || { cat "$WORK/build-holder.log"; exit 2; }
-swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -o "$WORK/suite" "$HERE/main.swift" \
-  "$SRC/QuickRetention.swift" "$SRC/QuickRecord.swift" "$SRC/QuickShortcut.swift" "$SRC/AutoPaste.swift" \
+swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -o "$WORK/suite" "$HERE"/{main,recents}.swift \
+  "$SRC/QuickRetention.swift" "$SRC/RecentRecordings.swift" "$SRC/QuickRecord.swift" "$SRC/QuickShortcut.swift" "$SRC/AutoPaste.swift" \
   "$SRC/AppSupport.swift" "$SRC/Log.swift" "$SRC/Identity.swift" "$WORK/IdentityTable.swift" \
   2>"$WORK/build.log" || { grep 'error:' "$WORK/build.log"; exit 2; }
 echo "== tree: $TREE"

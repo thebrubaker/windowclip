@@ -660,8 +660,8 @@ final class SessionController {
         phase = .saved
         // Save-time is the only place history is written: every session — hotkey,
         // CLI, agent — arrives here with a file that exists on disk, and a session
-        // that never got here never made one. A quick take writes it once its
-        // after-stop step ends, because a double Esc until then throws it away.
+        // that never got here never made one. Quick takes stay out: they are sent
+        // as they are saved, and retention deletes their videos days later.
         if !quick { RecentRecordings.shared.record(output) }
         if quick && afterStopCommand != nil {
             escapePressedAt = nil
@@ -715,7 +715,6 @@ final class SessionController {
                 }
                 return self.trashCancelled(take: take, output: output)
             }
-            RecentRecordings.shared.record(output)
             self.keepTranscript(take: take, output: output, command: command, outcome: outcome)
             self.effects.copy(outcome.text)
             if !outcome.ok { self.effects.play(.failed) }
@@ -967,13 +966,14 @@ final class SessionController {
         guard recorder.isRunning else { return }
         let take = takeNumber
         let output = recorder.outputURL
+        let quick = request.quick
         note("take \(take): app quitting during \(phase), finalizing")
         let status = recorder.finishBeforeExit(timeout: 10)
         guard let status else {
             return note("take \(take): recorder still finishing after 10 s; it saves on its own once the app is gone")
         }
         if status == 0, let output, FileManager.default.fileExists(atPath: output.path) {
-            RecentRecordings.shared.record(output)
+            if !quick { RecentRecordings.shared.record(output) }
             Log.write("take", "take \(take): saved \(output.path) on quit")
         } else {
             note("take \(take): recorder \(Recorder.describeExit(status)) on quit")

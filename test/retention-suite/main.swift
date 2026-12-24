@@ -221,6 +221,9 @@ do {
     check("no scan runs when nothing is due", scans == 0, "\(scans) scans")
 }
 
+print("-- quick takes in an old Recent Recordings list")
+MainActor.assumeIsolated { recentsCases() }
+
 print("-- the open-file scan on this Mac")
 switch OpenFiles.scan() {
 case let .success(open):

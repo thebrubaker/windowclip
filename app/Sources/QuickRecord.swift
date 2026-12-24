@@ -97,6 +97,15 @@ struct QuickRecordSettings: Equatable {
         return recordingURL(in: folder ?? day, prefix: prefix, now: now)
     }
 
+    /// `<defaultHome>/<yyyy-MM-dd>/<prefix><the same day>-<HHmmss>.mp4`, whatever the prefix, and
+    /// numbered or not: a path only `outputURL` makes. It reads the name alone, so it holds for a
+    /// video that has been deleted. A take in a folder the file names can't be told this way.
+    static func namesQuickTake(_ url: URL) -> Bool {
+        let home = url.deletingLastPathComponent().deletingLastPathComponent()
+        return home.standardizedFileURL.path == defaultHome.standardizedFileURL.path
+            && url.path.range(of: #"/(\d{4}-\d{2}-\d{2})/[^/]*\1-\d{6}(-\d+)?\.mp4$"#, options: .regularExpression) != nil
+    }
+
     var payload: [String: Any] {
         var p: [String: Any] = ["enabled": enabled, "prefix": prefix, "folder": folder?.path ?? NSNull(),
                                 "takesGoTo": folder?.path ?? Self.defaultHome.appendingPathComponent("<yyyy-MM-dd>").path]
