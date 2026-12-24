@@ -7,8 +7,7 @@
 // find without being told, and it must survive losing focus.
 //
 // The titlebar is transparent with `.fullSizeContentView`, so the panel material
-// runs to the top edge and the traffic lights float over it — the picker's look,
-// with the window affordances a window needs.
+// runs to the top edge and the traffic lights float over it.
 
 import AppKit
 import SwiftUI

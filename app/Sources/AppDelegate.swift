@@ -185,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ))
             Log.write("app", "could not register ⌥⌘R — another app is probably holding it")
         }
+        session.canRecordScreen = { [weak self] in
+            if Permissions.screenRecording == .granted { return true }
+            self?.showSetup()
+            return false
+        }
         session.effects = .live(pastes: identity.pastes)
         session.effects.keep = { QuickRetention.keep($0) }
         session.micChoice = { MicList.forNextTake() }
@@ -1288,7 +1293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             picker.show()
             DispatchQueue.main.async { [self] in
                 note("window id: \(picker.windowID.map(String.init) ?? "<unavailable>")")
-                note("showing picker — arrows + return to pick, esc to close")
+                note("choosing — click or return picks, tab spreads the windows, esc closes")
                 armCapture { picker.captureRegion }
             }
             return

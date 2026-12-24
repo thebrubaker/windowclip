@@ -12,9 +12,7 @@ enum DisplayEnumerator {
     static func list() -> [CapturableDisplay] {
         let mainID = CGMainDisplayID()
         let displays = NSScreen.screens.compactMap { screen -> CapturableDisplay? in
-            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            else { return nil }
-            let id = CGDirectDisplayID(number.uint32Value)
+            guard let id = screen.displayID else { return nil }
             return CapturableDisplay(id: id, name: screen.localizedName, isMain: id == mainID, sizeInPoints: screen.frame.size)
         }
         return displays.filter(\.isMain) + displays.filter { !$0.isMain }
@@ -28,9 +26,14 @@ enum DisplayEnumerator {
     static func underPointer() -> CapturableDisplay? {
         let location = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(location, $0.frame, false) }
-        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
-            .map { CGDirectDisplayID($0.uint32Value) } ?? CGMainDisplayID()
+        let id = screen?.displayID ?? CGMainDisplayID()
         return display(id: id) ?? list().first
+    }
+}
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) }
     }
 }
 

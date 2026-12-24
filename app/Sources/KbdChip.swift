@@ -1,4 +1,4 @@
-// Keyboard hint chips, shared by the pill and the picker.
+// Keyboard hint chips, shared by the pill and the setup window.
 //
 // Rule: a key with a GLYPH on the physical keyboard (arrows, return) renders as
 // an SF Symbol, so the whole set is drawn by one type family at one weight —

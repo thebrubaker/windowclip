@@ -1,9 +1,9 @@
-// PickerController — owns the picker panel: enumerate windows, show the panel,
-// stream thumbnails in as ScreenCaptureKit returns them, and handle keyboard nav.
+// PickerController: choosing what to record by pointing at it. Every display is
+// dimmed except what a click would record. Tab, or the bar's windows button, spreads
+// every window out, so one behind others can be pointed at too.
 //
-// Unlike the pill, this panel DOES take key focus — it's a modal moment the user
-// summoned, and arrow keys have to land somewhere. Focus returns to the target
-// app as soon as the picker closes.
+// The app never becomes active: the panels take the keys and the clicks, and the
+// app the user was in keeps its place and gets the keyboard back when they go.
 
 import AppKit
 import SwiftUI
@@ -13,211 +13,338 @@ final class PickerPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Takes every click on one display, so none reaches the app beneath.
+final class PickerOverlayView: NSView {
+    var onPress: () -> Void = {}
+    var onClick: () -> Void = {}
+    var onCancel: () -> Void = {}
+    private var pressed = false
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = true
+        onPress()
+    }
+
+    /// On release, so the app beneath never sees half a click.
+    override func mouseUp(with event: NSEvent) {
+        guard pressed else { return }
+        pressed = false
+        onClick()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {}
+    override func rightMouseUp(with event: NSEvent) { onCancel() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
 @MainActor
 final class PickerController {
-    private var panel: PickerPanel?
-    private var hosting: NSHostingView<PickerView>?
-    private var keyMonitor: Any?
-    private var thumbnailTask: Task<Void, Never>?
-
-    private let model = PickerModel()
-    private let thumbnails = ThumbnailProvider()
-
     /// Called with the chosen window or display. The picker closes itself first.
     var onPick: (CaptureTarget) -> Void = { _ in }
     /// Called when the user dismissed without choosing.
     var onCancel: () -> Void = {}
 
-    var isVisible: Bool { panel?.isVisible ?? false }
+    var look: () -> Desktop = Desktop.current
+    var pointer: () -> CGPoint = {
+        let p = NSEvent.mouseLocation
+        return CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - p.y)
+    }
+    /// Seconds with the pointer and keys untouched before it gives the screen back.
+    var idleLimit: TimeInterval = 60
+    /// Seconds the main thread may stop for while the panels are up.
+    var stallLimit = 10
+
+    private struct Overlay {
+        let panel: PickerPanel
+        let highlight: PickerHighlight
+        let screen: Desktop.Screen
+    }
+
+    private var overlays: [Overlay] = []
+    private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
+    private var pressedPart: PickerBar.Part?
+    private var opened = Desktop(windows: [], screens: [])
+    private var shown: PickerScene?
+    private var bar: NSHostingView<PickerBarView>?
+
+    private var timer: Timer?
+    private var stall: StallGuard?
+    private var keyMonitor: Any?
+    private var sleepObservers: [NSObjectProtocol] = []
+    private var lastLook: TimeInterval = 0
+    private var lastTouch: TimeInterval = 0
+
+    /// Pictures of the spread windows, taken as it opened and let go as it closes.
+    private var photos: [CGWindowID: CGImage] = [:]
+    private var photoTask: Task<Void, Never>?
+
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    var isVisible: Bool { !overlays.isEmpty }
+
+    private var overlayUnderPointer: Overlay? {
+        overlays.first { $0.screen.frame.contains(pointing.pointer) } ?? overlays.first
+    }
 
     var windowID: CGWindowID? {
-        guard let panel, panel.windowNumber > 0 else { return nil }
+        guard let panel = overlayUnderPointer?.panel, panel.windowNumber > 0 else { return nil }
         return CGWindowID(panel.windowNumber)
     }
 
     /// `x,y,w,h` in top-left screen coordinates, for `screencapture -R`.
     var captureRegion: String? {
-        guard let panel, let primary = NSScreen.screens.first else { return nil }
-        let f = panel.frame
-        return "\(Int(f.minX)),\(Int(primary.frame.maxY - f.maxY)),\(Int(f.width)),\(Int(f.height))"
+        guard let f = overlayUnderPointer?.screen.frame else { return nil }
+        return "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))"
     }
 
-    // MARK: - Lifecycle
+    // MARK: - Opening and closing
 
     func show(selectingScreens: Bool = false) {
-        model.displays = DisplayEnumerator.list()
-        model.windows = WindowEnumerator.list()
-        model.selected = selectingScreens || model.windows.isEmpty ? 0 : model.displays.count
-        model.notice = model.windows.isEmpty ? "No recordable windows on screen" : nil
-
-        let panel = panel ?? makePanel()
-        layout(panel)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        guard !isVisible else { return }
+        opened = look()
+        guard !opened.screens.isEmpty else { return onCancel() }
+        pointing = Pointing(desktop: opened, pointer: pointer(), screensOnly: selectingScreens)
+        lastLook = now
+        lastTouch = now
+        overlays = opened.screens.map(makeOverlay)
+        draw(animated: false)
+        for overlay in overlays { overlay.panel.orderFrontRegardless() }
+        takeKeys()
         installKeyMonitor()
-        startThumbnails()
+        watchForSleep()
+
+        stall = StallGuard(limit: stallLimit)
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func selectScreens() {
-        model.selected = 0
+        pointing.onlyScreens()
+        dropPhotos()
+        draw()
     }
 
     func close(cancelled: Bool) {
-        removeKeyMonitor()
-        panel?.orderOut(nil)
-        dropThumbnails()
-        // Hand focus back to whatever the user was actually using.
-        NSApp.hide(nil)
+        timer?.invalidate()
+        timer = nil
+        stall = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        sleepObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        sleepObservers = []
+        dropPhotos()
+        for overlay in overlays {
+            overlay.highlight.show(PickerScene(), animated: false)
+            overlay.panel.orderOut(nil)
+        }
+        overlays = []
+        shown = nil
+        bar = nil
         if cancelled { onCancel() }
     }
 
-    // MARK: - Thumbnails
-
-    /// A picture belongs to one opening of the picker. Closing lets go of them
-    /// all, so the next opening can't show what was on screen before it.
-    private func dropThumbnails() {
-        thumbnailTask?.cancel()
-        thumbnailTask = nil
-        model.thumbnails = [:]
-        model.displayThumbnails = [:]
+    private func end(_ why: String) {
+        note("pointing ended: \(why)")
+        close(cancelled: true)
     }
 
-    private func startThumbnails() {
-        dropThumbnails()
-        thumbnailTask = Task { [weak self] in
-            guard let self else { return }
-            await thumbnails.prepare()
-            if Task.isCancelled { return }
-            if let error = thumbnails.lastError {
-                // Tripwire surface: this is what a missing Screen Recording grant
-                // looks like from inside the app.
-                note("ScreenCaptureKit refused: \(error)")
-                model.notice = "Screen Recording permission needed for previews"
-                return
-            }
-            for display in model.displays {
-                let image = await thumbnails.thumbnail(for: display)
-                if Task.isCancelled { return }
-                model.displayThumbnails[display.id] = image
-            }
-            for window in model.windows {
-                let image = await thumbnails.thumbnail(for: window)
-                if Task.isCancelled { return }
-                model.thumbnails[window.id] = image
-            }
-        }
-    }
-
-    // MARK: - Keyboard
-
-    private func installKeyMonitor() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            return MainActor.assumeIsolated { self.handle(event) ? nil : event }
-        }
-    }
-
-    private func removeKeyMonitor() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-    }
-
-    /// Returns true when the key was consumed.
-    private func handle(_ event: NSEvent) -> Bool {
-        guard isVisible else { return false }
-        let count = model.items.count
-        guard count > 0 else {
-            if event.keyCode == 53 { close(cancelled: true); return true }
-            return false
-        }
-
-        switch event.keyCode {
-        case 123: move(by: -1)                          // ←
-        case 124: move(by: 1)                           // →
-        case 126: moveRow(by: -1)                       // ↑
-        case 125: moveRow(by: 1)                        // ↓
-        case 36, 76:                                    // return / enter
-            let picked = model.items[model.selected]
-            close(cancelled: false)
-            onPick(picked)
-        case 53:                                        // esc
-            close(cancelled: true)
-        default:
-            return false
-        }
-        return true
-    }
-
-    /// Clamps rather than wraps. Wrapping in a ragged grid makes ↓ on the last
-    /// row jump somewhere the user didn't point at.
-    private func move(by delta: Int) {
-        let count = model.items.count
-        guard count > 0 else { return }
-        model.selected = min(max(model.selected + delta, 0), count - 1)
-    }
-
-    private func moveRow(by delta: Int) {
-        let rows = model.rows
-        guard let row = rows.firstIndex(where: { $0.contains(model.selected) }),
-              let column = rows[row].firstIndex(of: model.selected)
-        else { return }
-        let next = row + delta
-        if next < 0 { model.selected = 0; return }
-        if next >= rows.count { model.selected = model.items.count - 1; return }
-        model.selected = rows[next][min(column, rows[next].count - 1)]
-    }
-
-    // MARK: - Panel
-
-    private func makePanel() -> PickerPanel {
-        let panel = PickerPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Theme.pickerWidth, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
+    private func makeOverlay(for screen: Desktop.Screen) -> Overlay {
+        let main = opened.screens.first { $0.frame.origin == .zero } ?? screen
+        let frame = CGRect(x: screen.frame.minX, y: main.frame.maxY - screen.frame.maxY,
+                           width: screen.frame.width, height: screen.frame.height)
+        let panel = PickerPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .modalPanel
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        // Said outright, because a clear panel otherwise lets clicks fall through it.
+        panel.ignoresMouseEvents = false
 
-        let hostingView = NSHostingView(rootView: makeRootView())
-        hostingView.autoresizingMask = [.width, .height]
-        panel.contentView = hostingView
-
-        self.hosting = hostingView
-        self.panel = panel
-        return panel
+        let highlight = PickerHighlight(screen: screen)
+        let view = PickerOverlayView(frame: CGRect(origin: .zero, size: frame.size))
+        view.onPress = { [weak self] in self?.press() }
+        view.onClick = { [weak self] in self?.release() }
+        view.onCancel = { [weak self] in self?.end("right click") }
+        let drawing = NSView(frame: view.bounds)
+        drawing.layer = highlight.root
+        drawing.wantsLayer = true
+        view.addSubview(drawing)
+        panel.contentView = view
+        panel.setFrame(frame, display: false)
+        return Overlay(panel: panel, highlight: highlight, screen: screen)
     }
 
-    private func makeRootView() -> PickerView {
-        PickerView(
-            model: model,
-            onPick: { [weak self] target in
-                self?.close(cancelled: false)
-                self?.onPick(target)
-            },
-            onClose: { [weak self] in self?.close(cancelled: true) }
-        )
+    /// Only one panel can hold the keyboard, and something else may take it meanwhile.
+    private func takeKeys() {
+        guard !overlays.contains(where: \.panel.isKeyWindow) else { return }
+        overlayUnderPointer?.panel.makeKey()
     }
 
-    private func layout(_ panel: PickerPanel) {
-        guard let hosting else { return }
-        hosting.rootView = makeRootView()
-        hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
-        let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { return }
-        let origin = NSPoint(
-            x: (visible.midX - size.width / 2).rounded(),
-            y: (visible.midY - size.height / 2).rounded()
-        )
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        hosting.frame = NSRect(origin: .zero, size: size)
+    private func watchForSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        sleepObservers = [
+            (NSWorkspace.screensDidSleepNotification, "the display slept"),
+            (NSWorkspace.sessionDidResignActiveNotification, "another user's session"),
+        ].map { name, why in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.end(why) }
+            }
+        }
     }
+
+    // MARK: - Following
+
+    private func tick() {
+        stall?.beat()
+        let p = pointer()
+        if p != pointing.pointer { lastTouch = now }
+        if now - lastTouch > idleLimit { return end("left alone") }
+        if now - lastLook > 0.25 {
+            lastLook = now
+            pointing.see(look())
+            guard pointing.desktop.hasSameScreens(as: opened) else { return end("the displays changed") }
+            takeKeys()
+        }
+        pointing.move(to: p)
+        draw()
+    }
+
+    private func draw(animated: Bool = true) {
+        let scene = pointing.scene(photos: photos)
+        if scene != shown {
+            shown = scene
+            for overlay in overlays { overlay.highlight.show(scene, animated: animated) }
+        }
+        drawBar()
+    }
+
+    private func drawBar() {
+        guard let layout = pointing.bar, let overlay = overlayUnderPointer, let view = overlay.panel.contentView else { return }
+        let content = PickerBarView(bar: layout, pointedAt: pointing.part, isSpread: pointing.spread != nil)
+        if bar?.superview === view, bar?.rootView == content { return }
+        let host = bar ?? NSHostingView(rootView: content)
+        host.rootView = content
+        bar = host
+        if host.superview !== view { view.addSubview(host) }
+        let f = layout.frame, screen = overlay.screen.frame
+        host.frame = CGRect(x: f.minX - screen.minX, y: screen.maxY - f.maxY, width: f.width, height: f.height)
+            .insetBy(dx: -PickerBarView.shadowMargin, dy: -PickerBarView.shadowMargin)
+    }
+
+    // MARK: - Spreading the windows out
+
+    private func toggleSpread() {
+        pointing.toggleSpread()
+        dropPhotos()
+        if let spread = pointing.spread { photograph(spread) }
+        draw()
+    }
+
+    private func photograph(_ spread: Spread) {
+        let sizes = spread.seats.map { seat -> (id: CGWindowID, pixels: CGSize) in
+            let scale = pointing.desktop.screen(of: seat.window)?.scale ?? 2
+            return (seat.window.id, CGSize(width: seat.frame.width * scale, height: seat.frame.height * scale))
+        }
+        photoTask = Task { [weak self] in
+            await WindowCamera.photograph(sizes) { id, image in
+                self?.photos[id] = image
+                self?.draw()
+            }
+        }
+    }
+
+    private func dropPhotos() {
+        photoTask?.cancel()
+        photoTask = nil
+        photos = [:]
+    }
+
+    // MARK: - Choosing
+
+    private func press() {
+        lastTouch = now
+        pointing.press(at: pointer())
+        pressedPart = pointing.part
+        draw()
+    }
+
+    private func release() {
+        pointing.move(to: pointer())
+        guard pointing.part == pressedPart else { return draw() }
+        pressedPart == .windows ? toggleSpread() : pick()
+    }
+
+    /// Records what was lit, or nothing: if it has gone since, what is there now lights up instead.
+    private func pick() {
+        let seen = pointing.lit?.recorderArgument
+        pointing.see(look())
+        guard let target = pointing.lit, target.recorderArgument == seen else { return draw() }
+        close(cancelled: false)
+        onPick(target)
+    }
+
+    private func go(_ arrow: Pointing.Arrow) {
+        pointing.go(arrow)
+        draw()
+    }
+
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            MainActor.assumeIsolated { self.handle(event) }
+            return nil
+        }
+    }
+
+    private func handle(_ event: NSEvent) {
+        lastTouch = now
+        switch event.keyCode {
+        case 53: end("esc")
+        case 36, 76: pick()                                                   // return, enter
+        case 48: toggleSpread()                                               // tab
+        case 123: go(.left)
+        case 124: go(.right)
+        case 125: go(.down)
+        case 126: go(.up)
+        default: break
+        }
+    }
+}
+
+/// The panels hold every display. If the main thread stops for good under them nothing
+/// on this Mac can be clicked, so the app quits and they go with it. No take is live
+/// while choosing. It counts its own missed checks, not time, so a Mac that was asleep
+/// or starved doesn't trip it.
+final class StallGuard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var missed = 0
+    private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+
+    init(limit: Int) {
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.miss() > limit else { return }
+            DispatchQueue.global().async { note("the app stopped responding while choosing a window; quitting so the screen isn't held") }
+            Thread.sleep(forTimeInterval: 0.3)
+            _exit(3)
+        }
+        timer.resume()
+    }
+
+    deinit { timer.cancel() }
+
+    func beat() { lock.withLock { missed = 0 } }
+    private func miss() -> Int { lock.withLock { missed += 1; return missed } }
 }

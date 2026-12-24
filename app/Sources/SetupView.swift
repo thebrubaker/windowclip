@@ -6,9 +6,8 @@
 // when something is missing (or on demand from the status menu), states what is
 // missing, and offers the one correct action for that state.
 //
-// Design vocabulary is the picker's: a real NSVisualEffectView under
-// Theme.pickerTint, white-on-dark at the picker's opacities, the shared KbdChip
-// for keystrokes. Nothing new invented here.
+// A real NSVisualEffectView under Theme.panelTint, white on dark, and the shared
+// KbdChip for keystrokes.
 
 import AppKit
 import SwiftUI
@@ -179,12 +178,11 @@ struct SetupView: View {
         // backdrop the material is blending in. See Theme.setupScrim.
         .background(Theme.setupScrim)
         .background(VisualEffectBackground(material: .hudWindow))
-        .background(Theme.pickerTint)
+        .background(Theme.panelTint)
         .fixedSize()
     }
 
-    /// Same eyebrow treatment as the picker's header, so the two surfaces read as
-    /// the same app. Sits below the traffic lights, which float over the content.
+    /// Sits below the traffic lights, which float over the content.
     private var eyebrow: some View {
         HStack {
             Text(model.isReady ? "Ready" : "Setup")
@@ -224,7 +222,7 @@ struct SetupView: View {
         VStack(spacing: 0) {
             ForEach(Array(PermissionKind.allCases.enumerated()), id: \.element) { index, kind in
                 if index > 0 {
-                    Rectangle().fill(Theme.pickerFooterRule).frame(height: 1)
+                    Rectangle().fill(Theme.panelRule).frame(height: 1)
                 }
                 PermissionRowView(
                     kind: kind,
@@ -299,7 +297,7 @@ struct SetupView: View {
     }
 
     /// Art has no way to discover ⌥⌘R. This is where he learns it — rendered with
-    /// the same KbdChip the pill and picker use, not a second keystroke language.
+    /// the same KbdChip the pill uses, not a second keystroke language.
     private var hotkeyLine: some View {
         HStack(spacing: 6) {
             Text("Press")
@@ -436,3 +434,23 @@ private struct PermissionRowView: View {
     }
 }
 
+// MARK: - Material
+
+/// The real macOS blur behind the panel — `.hudWindow` is the dark, floating
+/// material the mockup's backdrop-blur was approximating.
+struct VisualEffectBackground: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.appearance = NSAppearance(named: .vibrantDark)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+    }
+}

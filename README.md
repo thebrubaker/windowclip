@@ -200,9 +200,12 @@ touches a file that was already at that path.
 
 | Step | What you see |
 |------|--------------|
-| `⌥⌘R` | Centered picker panel — live thumbnails of every display (**Screens**), then every on-screen window. The selection starts on the first window |
-| `←→↑↓` / mouse | Move the selection |
-| `↩` or click | Pick it |
+| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar sits at the bottom |
+| Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
+| Click or `↩` | Records what is lit. The click never reaches the app beneath |
+| `⇥`, or the bar's windows button | Every window spreads out side by side, so one hidden behind others can be picked. The button is there only when a window is hidden |
+| `←→↑↓` | Move from window to window while they are spread out |
+| `esc`, right-click, or `⌥⌘R` again | Stops choosing |
 | — | A pill appears bottom-center and counts down **3 · 2 · 1**, naming the app |
 | — | Same pill flips to recording: red dot, elapsed time, **Stop** |
 | Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill flashes `Saved ✓ <file> · <duration>`, fades |
@@ -217,15 +220,20 @@ while you're reaching for it. Moving off restarts the timer.
 `esc` cancels at any point. Cancelling the countdown writes nothing at all;
 cancelling a recording stops the recorder and deletes the partial file.
 
-**Recording the whole screen.** Pick a tile in the picker's **Screens** row, or
-choose **Record Entire Screen…** in the menu (the picker, opened on that row).
-The countdown, the pill and the stop controls are the same as for a window. The
-recording is the display as it is: no background, padding or shadow, the real
-cursor, at the display's own aspect ratio, fit within 3840×2160 (the hardware
-H.264 encoder refuses 5K). Windowclip's own windows are left out of the capture,
-so the pill stays on your screen to stop with but never appears in the file. The
-menu bar is drawn by the system, so Windowclip's menu bar icon and macOS's
-recording indicator do appear.
+**Hidden windows.** The spread shows each window as it looks at that moment, with
+its title under the one you point at. Those pictures are taken when it opens and
+dropped when it closes. A window counts as hidden when less than a quarter of it
+shows.
+
+**Recording the whole screen.** Click the bar's display button, or bare desktop, or
+choose **Record Entire Screen…** in the menu, where any click picks the display it
+lands on. The countdown, the pill and the stop controls are the same as for a
+window. The recording is the display as it is: no background, padding or shadow,
+the real cursor, at the display's own aspect ratio, fit within 3840×2160 (the
+hardware H.264 encoder refuses 5K). Windowclip's own windows are left out of the
+capture, so the pill stays on your screen to stop with but never appears in the
+file. The menu bar is drawn by the system, so Windowclip's menu bar icon and
+macOS's recording indicator do appear.
 `esc` is left alone during a screen recording, so the app you're demoing keeps
 it: stop with the pill's **Stop** or `⌥⌘R`, which also cancels the countdown.
 
@@ -643,6 +651,7 @@ windowclip/
 │   │                          ControlServer (the socket the CLI drives)
 │   ├── Resources/             Info.plist, entitlements, icon-master.png
 │   ├── tools/inkbox/          Measures text ink vs. a row midline in a shot
+│   ├── tools/picker-render/   Draws the choosing states to PNGs, offscreen
 │   └── build.sh               → build/Windowclip.app (Developer ID signed)
 ├── assets/                    Default background image
 ├── cmd/

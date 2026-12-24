@@ -157,6 +157,10 @@ final class SessionController {
     /// state machine rather than a parallel test-only copy of it.
     var onPhaseChange: ((Phase) -> Void)?
 
+    /// Asked before choosing starts. False when this app may not record the screen, and
+    /// whoever answers shows the way to fix it.
+    var canRecordScreen: () -> Bool = { true }
+
     private let picker = PickerController()
     private let pill: PillController
     private let recorder = Recorder()
@@ -428,6 +432,7 @@ final class SessionController {
     // MARK: - Picking
 
     private func showPicker(selectingScreens: Bool = false) {
+        guard canRecordScreen() else { return note("no Screen Recording permission: nothing to choose from") }
         phase = .picking
         picker.show(selectingScreens: selectingScreens)
     }

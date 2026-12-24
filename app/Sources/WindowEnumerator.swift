@@ -5,8 +5,7 @@
 // icons, and a JSON round-trip through a second binary would only lose them.
 //
 // CGWindowList gives bounds and app names without any permission. TITLES require
-// Screen Recording — before the grant, windows come back titled "" and the picker
-// falls back to showing just the app name.
+// Screen Recording — before the grant, windows come back titled "".
 
 import AppKit
 import CoreGraphics
@@ -18,11 +17,6 @@ struct CapturableWindow: Identifiable, Equatable {
     let pid: pid_t
     /// Screen POINTS, top-left origin (CGWindowList's space).
     let bounds: CGRect
-
-    /// What the picker shows under the thumbnail: app name on top, window title
-    /// beneath. An untitled window (or a missing Screen Recording grant) just
-    /// leaves the second line empty rather than inventing something.
-    var subtitle: String { title }
 
     var icon: NSImage? {
         NSRunningApplication(processIdentifier: pid)?.icon
@@ -48,6 +42,9 @@ enum WindowEnumerator {
 
             let app = w[kCGWindowOwnerName as String] as? String ?? ""
             guard !app.isEmpty else { continue }
+
+            // Drawn as nothing, so pointing would light up empty space over what is seen.
+            guard (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
 
             let pid = pid_t(w[kCGWindowOwnerPID as String] as? Int ?? 0)
             guard pid != excluded else { continue }

@@ -6,7 +6,8 @@ struct CapturableWindow: Equatable { let id: CGWindowID; let app: String }
 @MainActor final class PickerController {
     var onPick: (CaptureTarget) -> Void = { _ in }
     var onCancel: () -> Void = {}
-    func show(selectingScreens: Bool = false) {}
+    static var shows = 0
+    func show(selectingScreens: Bool = false) { Self.shows += 1 }
     func selectScreens() {}
     func close(cancelled: Bool) {}
 }

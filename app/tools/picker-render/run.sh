@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Draw what choosing a window looks like to PNGs (2x, offscreen, no panel, no screen capture),
+# on a made-up desktop. Usage: run.sh <out-dir>
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$HERE/../../Sources"
+OUT="${1:?usage: run.sh <out-dir>}"
+BIN="$(mktemp -d)"
+trap 'rm -rf "$BIN"' EXIT
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
+  "$HERE/main.swift" "$SRC"/{Pointing,PickerHighlight,PickerBarView,CaptureTarget,WindowEnumerator,Theme}.swift \
+  -o "$BIN/picker-render"
+"$BIN/picker-render" "$OUT"

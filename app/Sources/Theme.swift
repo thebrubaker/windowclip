@@ -22,42 +22,10 @@ enum Theme {
 
     // MARK: Picker metrics
 
-    static let pickerWidth: CGFloat = 600
-    static let pickerColumns = 3
     static let pickerCorner: CGFloat = 16
-    static let pickerPadding: CGFloat = 12
-    static let pickerGridGap: CGFloat = 8
-    static let pickerCellPadding: CGFloat = 6
-    static let pickerThumbAspect: CGFloat = 16.0 / 10.0
-    static let pickerIconSize: CGFloat = 24
-    static let pickerLabelGap: CGFloat = 6
-    /// Fixed so the cell height is a computed constant rather than whatever the
-    /// two text lines happen to measure — cells in a row must be uniform.
-    static let pickerLabelHeight: CGFloat = 28
-    /// Cap the grid so a busy desktop scrolls instead of growing a panel taller
-    /// than the screen. Clamped to WHOLE rows: a row sliced in half by the panel
-    /// edge reads as a rendering bug, not as "there's more below".
-    static let pickerVisibleRows = 3
-
-    static var pickerThumbWidth: CGFloat {
-        let gutters = 2 * pickerPadding + CGFloat(pickerColumns - 1) * pickerGridGap
-        return (pickerWidth - gutters) / CGFloat(pickerColumns) - 2 * pickerCellPadding
-    }
-
-    static var pickerCellHeight: CGFloat {
-        (pickerThumbWidth / pickerThumbAspect) + pickerLabelGap + pickerLabelHeight
-            + 2 * pickerCellPadding
-    }
-
-    static var pickerGridMaxHeight: CGFloat {
-        let rows = CGFloat(pickerVisibleRows)
-        return rows * pickerCellHeight + (rows - 1) * pickerGridGap + 2 * pickerPadding
-    }
-    static let pickerShadowMargin: CGFloat = 40
 
     // MARK: Setup window metrics
 
-    /// Narrower than the picker (600): two rows of text, not a grid of thumbnails.
     static let setupWidth: CGFloat = 460
     static let setupHPadding: CGFloat = 20
     /// Optical, not equal-to-the-sides: see the note at its use site.
@@ -80,9 +48,8 @@ enum Theme {
     /// copy and footnote all washed out (seen: `08-ready-on-white`). Anything added
     /// below the material can't fix that.
     ///
-    /// Same hue as `pickerTint` so this thickens the existing surface rather than
-    /// introducing a second one, and the picker is left untouched — the picker is a
-    /// momentary panel, this is a window a stranger has to read.
+    /// Same hue as `panelTint` so this thickens the existing surface rather than
+    /// introducing a second one.
     ///
     /// 0.88 rather than something gentler because the residual bleed is what a blind
     /// contrast read still objected to: at 0.75 the panel measured 34/255 over a dark
@@ -138,15 +105,15 @@ enum Theme {
     static let kbdFill = Color.white.opacity(0.06)
     static let divider = Color.white.opacity(0.15)
 
-    /// Picker. The panel is a real NSVisualEffectView; this tint sits on top of
+    /// The setup panel is a real NSVisualEffectView; this tint sits on top of
     /// it to reach the mockup's rgba(28,28,32,0.92) darkness without giving up
     /// the live blur underneath.
-    static let pickerTint = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.72)
-    static let pickerBorder = Color.white.opacity(0.10)
+    static let panelTint = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.72)
+    static let panelRule = Color.white.opacity(0.07)
+
+    static let pickerBar = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.94)
     static let pickerAccent = Color(red: 0x4f / 255, green: 0x8e / 255, blue: 0xf7 / 255)
     static let pickerSelectedFill = Color.white.opacity(0.10)
-    static let pickerHoverFill = Color.white.opacity(0.05)
-    static let pickerFooterRule = Color.white.opacity(0.07)
 }
 
 // MARK: - Optical vertical centering

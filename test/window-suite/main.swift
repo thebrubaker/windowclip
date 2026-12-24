@@ -42,10 +42,15 @@ func replace(_ type: AnyClass, _ selector: Selector, _ block: Any) {
 var calls: [String] = []
 @MainActor func pillPanel() -> PillPanel? { NSApp.windows.lazy.compactMap { $0 as? PillPanel }.first }
 
+/// The window that would have the keyboard.
+weak var keyWindow: NSWindow?
+let makeKey: @convention(block) (NSWindow) -> Void = { keyWindow = $0 }
+let isKey: @convention(block) (NSWindow) -> Bool = { $0 === keyWindow }
+
 let one: @convention(block) (NSWindow) -> Void = { _ in }
 let two: @convention(block) (NSWindow, Any?) -> Void = { _, _ in }
-let activateIgnoring: @convention(block) (NSApplication, Bool) -> Void = { _, _ in }
-let activate: @convention(block) (NSApplication) -> Void = { _ in }
+let activateIgnoring: @convention(block) (NSApplication, Bool) -> Void = { _, _ in calls.append("activate") }
+let activate: @convention(block) (NSApplication) -> Void = { _ in calls.append("activate") }
 let hide: @convention(block) (NSApplication, Any?) -> Void = { _, _ in
     MainActor.assumeIsolated { calls.append("hide(pill \(pillPanel()?.canHide == false ? "stays" : "goes"))") }
 }
@@ -56,11 +61,14 @@ final class Tracker { deinit { freed += 1 } }
 var freed = 0
 var trackerKey: UInt8 = 0
 
+setvbuf(stdout, nil, _IOLBF, 0)
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 replace(NSWindow.self, #selector(NSWindow.orderFrontRegardless), one)
 replace(NSWindow.self, #selector(NSWindow.makeKeyAndOrderFront(_:)), two)
 replace(NSWindow.self, #selector(NSWindow.orderFront(_:)), two)
+replace(NSWindow.self, #selector(NSWindow.makeKey), makeKey)
+replace(NSWindow.self, #selector(getter: NSWindow.isKeyWindow), isKey)
 replace(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:)), activateIgnoring)
 replace(NSApplication.self, #selector(NSApplication.activate as (NSApplication) -> () -> Void), activate)
 replace(NSApplication.self, #selector(NSApplication.hide(_:)), hide)
@@ -93,7 +101,7 @@ replace(NSApplication.self, #selector(NSApplication.unhideWithoutActivation), un
             set(state)
             let got = closingSetup(pill)
             check("pill \(how) \(name), setup closes", got == want, "\(got), want \(want)")
-            check("pill \(how) \(name): the picker can still hide it afterwards", pillPanel()?.canHide == true)
+            check("pill \(how) \(name): hiding the app takes it again afterwards", pillPanel()?.canHide == true)
         }
     }
     pill.show(.recording(elapsed: 1))
@@ -127,8 +135,11 @@ replace(NSApplication.self, #selector(NSApplication.unhideWithoutActivation), un
 }
 
 MainActor.assumeIsolated {
+    if CommandLine.arguments.contains("--stall") { stallChild() }
     pillCases()
     redButton()
+    pointingCases()
     pickerCases()
+    stallCase()
 }
 finish()
