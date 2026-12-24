@@ -1009,16 +1009,17 @@ function doctorFromFiles(root: string | undefined, app: string, why: string): Re
     `select service, auth_value from access where client = '${IDENTITY.bundleId}'`]);
   report.tcc = tcc.status === 0 ? tcc.out.split("\n").filter(Boolean) : "unreadable (needs Full Disk Access)";
   const quick = report.quickRecord as { enabled: boolean; paste: boolean; keepVideosDays: number | null };
-  report.autoPaste = {
+  const autoPaste = {
     on: quick.enabled && quick.paste,
     accessibility: Array.isArray(report.tcc) ? (report.tcc.includes("kTCCServiceAccessibility=2") ? "granted" : "not granted") : "unknown",
     from: Array.isArray(report.tcc) ? "TCC.db" : "TCC.db, unreadable",
   };
+  report.autoPaste = autoPaste;
   const st = report.state as { reason?: string };
   report.summary = `${IDENTITY_KIND} is ${report.phase}; next take → ${next.output} (from: ${next.outputFrom}), ` +
     `background ${next.background} (from: ${next.backgroundFrom}); predicted from files (${why})` +
     (st.reason ? `; stale state.json: ${st.reason}` : "") +
-    (report.autoPaste.on && report.autoPaste.accessibility === "not granted" ? "; quick takes are copied, not pasted: Accessibility not granted" : "") +
+    (autoPaste.on && autoPaste.accessibility === "not granted" ? "; quick takes are copied, not pasted: Accessibility not granted" : "") +
     (quick.keepVideosDays !== null ? `; quick-take videos are deleted after ${quick.keepVideosDays} day(s), transcripts kept` : "");
   return report;
 }
