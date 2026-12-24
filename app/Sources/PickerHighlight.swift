@@ -29,7 +29,7 @@ struct PickerScene: Equatable {
 }
 
 extension Pointing {
-    /// The screen button lifts everything, the spread too, off the display it would record.
+    /// The bar's button lifts everything, the spread too, off the display it would record.
     func scene(photos: [CGWindowID: CGImage]) -> PickerScene {
         var window: CapturableWindow?
         switch lit {

@@ -94,7 +94,7 @@ func canvas(_ size: CGSize) -> CGContext {
         highlight.show(scene, animated: false)
         highlight.root.render(in: context)
         if let bar = pointing.bar, screen.frame.contains(pointing.pointer) {
-            let renderer = ImageRenderer(content: PickerBarView(bar: bar, pointedAt: pointing.part, isSpread: pointing.spread != nil))
+            let renderer = ImageRenderer(content: PickerBarView(isPointedAt: pointing.isOnButton))
             renderer.scale = scale
             context.draw(renderer.cgImage!, in: flipped(bar.frame).insetBy(dx: -PickerBarView.shadowMargin, dy: -PickerBarView.shadowMargin))
         }
@@ -120,7 +120,6 @@ MainActor.assumeIsolated {
     let hidden = window(13, "Tide tables, last week", 620, 170, 600, 400)
     let away = window(14, "Reading list", 1700, 160, 760, 520)
     let few = Desktop(windows: [front, behind, hidden], screens: [main])
-    let tidy = Desktop(windows: [front, behind], screens: [main])
     let two = Desktop(windows: [front, behind, hidden, away], screens: [main, side])
     let titles = ["Field notes", "Tide tables", "Tide tables, last week", "Reading list", "Packing list for the long weekend in the hills"]
     func many(_ n: Int) -> Desktop {
@@ -136,18 +135,13 @@ MainActor.assumeIsolated {
         pointing.move(to: CGPoint(x: f.midX + 12, y: f.midY))
         return pointing
     }
-    func onBar(_ part: PickerBar.Part, _ desktop: Desktop) -> Pointing {
-        let bar = Pointing(desktop: desktop, pointer: CGPoint(x: 700, y: 400)).bar!, f = bar.frame(of: part)!
-        return Pointing(desktop: desktop, pointer: CGPoint(x: f.midX, y: f.midY))
-    }
+    let button = PickerBar(on: main).button
 
-    draw("4A-window", Pointing(desktop: few, pointer: CGPoint(x: 880, y: 420)))
-    draw("4B-window-partly-covered", Pointing(desktop: few, pointer: CGPoint(x: 330, y: 480)))
-    draw("4C-nothing-hidden", Pointing(desktop: tidy, pointer: CGPoint(x: 880, y: 420)))
-    draw("4D-screen-button", onBar(.screen, few))
-    draw("4E-windows-button", onBar(.windows, many(11)))
-    draw("4F-spread-opening", spread(many(11), over: 5), pictures: false)
-    draw("4G-spread", spread(many(11), over: 5))
-    draw("4H-spread-of-29", spread(many(29), over: 14))
-    draw("4J-two-displays", Pointing(desktop: two, pointer: CGPoint(x: 2000, y: 420)))
+    draw("5A-window", Pointing(desktop: few, pointer: CGPoint(x: 880, y: 420)))
+    draw("5B-window-partly-covered", Pointing(desktop: few, pointer: CGPoint(x: 330, y: 480)))
+    draw("5C-screen-button", Pointing(desktop: few, pointer: CGPoint(x: button.midX, y: button.midY)))
+    draw("5D-spread-opening", spread(many(11), over: 5), pictures: false)
+    draw("5E-spread", spread(many(11), over: 5))
+    draw("5F-spread-of-29", spread(many(29), over: 14))
+    draw("5G-two-displays", Pointing(desktop: two, pointer: CGPoint(x: 2000, y: 420)))
 }

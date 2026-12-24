@@ -200,10 +200,10 @@ touches a file that was already at that path.
 
 | Step | What you see |
 |------|--------------|
-| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar sits at the bottom |
+| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom has a button for the whole screen |
 | Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
 | Click or `↩` | Records what is lit, and brings a window to the front with the keyboard. The click never reaches the app beneath |
-| `⇥`, or the bar's windows button | Every window spreads out side by side, so one hidden behind others can be picked. The button is there only when a window is hidden |
+| `⇥` | Every window spreads out side by side, so one hidden behind others can be picked. `⇥` again puts them back |
 | `←→↑↓` | Move from window to window while they are spread out |
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
 | — | A pill appears bottom-center and counts down **3 · 2 · 1**, naming the app |
@@ -222,7 +222,7 @@ cancelling a recording stops the recorder and deletes the partial file.
 
 **Hidden windows.** The spread shows what each window last drew, with its title
 under the one you point at. Those pictures are taken when it opens and dropped when
-it closes. A window counts as hidden when less than a quarter of it shows.
+it closes.
 
 Chrome stops drawing a window about a second after it is covered, so its picture is
 from that moment, and it would record as a still. Picking it brings it to the front,
@@ -234,7 +234,7 @@ covers the one you picked, the take still starts, and a Chrome window records as
 still. The log says which happened. A take started by Claude or the CLI never moves
 your windows, and neither does recording the whole screen.
 
-**Recording the whole screen.** Click the bar's display button, or bare desktop, or
+**Recording the whole screen.** Click the bar's button, or bare desktop, or
 choose **Record Entire Screen…** in the menu, where any click picks the display it
 lands on. The countdown, the pill and the stop controls are the same as for a
 window. The recording is the display as it is: no background, padding or shadow,

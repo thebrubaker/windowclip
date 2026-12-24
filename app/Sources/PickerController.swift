@@ -1,6 +1,6 @@
 // PickerController: choosing what to record by pointing at it. Every display is
-// dimmed except what a click would record. Tab, or the bar's windows button, spreads
-// every window out, so one behind others can be pointed at too.
+// dimmed except what a click would record. Tab spreads every window out, so one behind
+// others can be pointed at too.
 //
 // The app never becomes active: the panels take the keys and the clicks, and the
 // app the user was in keeps its place and gets the keyboard back when they go.
@@ -66,7 +66,7 @@ final class PickerController {
 
     private var overlays: [Overlay] = []
     private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
-    private var pressedPart: PickerBar.Part?
+    private var pressedOnButton = false
     private var opened = Desktop(windows: [], screens: [])
     private var shown: PickerScene?
     private var bar: NSHostingView<PickerBarView>?
@@ -232,7 +232,7 @@ final class PickerController {
 
     private func drawBar() {
         guard let layout = pointing.bar, let overlay = overlayUnderPointer, let view = overlay.panel.contentView else { return }
-        let content = PickerBarView(bar: layout, pointedAt: pointing.part, isSpread: pointing.spread != nil)
+        let content = PickerBarView(isPointedAt: pointing.isOnButton)
         if bar?.superview === view, bar?.rootView == content { return }
         let host = bar ?? NSHostingView(rootView: content)
         host.rootView = content
@@ -276,14 +276,14 @@ final class PickerController {
     private func press() {
         lastTouch = now
         pointing.press(at: pointer())
-        pressedPart = pointing.part
+        pressedOnButton = pointing.isOnButton
         draw()
     }
 
     private func release() {
         pointing.move(to: pointer())
-        guard pointing.part == pressedPart else { return draw() }
-        pressedPart == .windows ? toggleSpread() : pick()
+        guard pointing.isOnButton == pressedOnButton else { return draw() }
+        pick()
     }
 
     /// Records what was lit, or nothing: if it has gone since, what is there now lights up instead.

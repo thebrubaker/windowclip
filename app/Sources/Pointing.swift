@@ -31,13 +31,6 @@ struct Desktop: Equatable {
         return windows[..<i].map(\.bounds).filter { $0.intersects(window.bounds) }
     }
 
-    /// Less than a quarter of it shows.
-    func isHidden(_ window: CapturableWindow) -> Bool {
-        var showing = screens.map { $0.frame.intersection(window.bounds) }.filter { !$0.isEmpty }
-        for cover in inFront(of: window) { showing = showing.flatMap { $0.subtracting(cover) } }
-        return showing.reduce(0) { $0 + $1.area } < window.bounds.area / 4
-    }
-
     /// The same displays in the same places, so panels laid over one still cover the other.
     func hasSameScreens(as other: Desktop) -> Bool {
         screens.map(\.display.id) == other.screens.map(\.display.id) && screens.map(\.frame) == other.screens.map(\.frame)
@@ -59,48 +52,20 @@ struct Desktop: Equatable {
 extension CGRect {
     var area: CGFloat { isNull ? 0 : width * height }
 
-    /// What is left of it round a hole: up to four pieces that don't overlap.
-    func subtracting(_ hole: CGRect) -> [CGRect] {
-        let cut = intersection(hole)
-        guard !cut.isEmpty else { return [self] }
-        return [
-            CGRect(x: minX, y: minY, width: width, height: cut.minY - minY),
-            CGRect(x: minX, y: cut.maxY, width: width, height: maxY - cut.maxY),
-            CGRect(x: minX, y: cut.minY, width: cut.minX - minX, height: cut.height),
-            CGRect(x: cut.maxX, y: cut.minY, width: maxX - cut.maxX, height: cut.height),
-        ].filter { !$0.isEmpty }
-    }
 }
 
-/// The bar at the bottom of the display the pointer is on. Its buttons hang from its
-/// right end, so whatever joins them on the left doesn't move them.
+/// The bar at the bottom of the display the pointer is on. Its button records that whole display.
 struct PickerBar: Equatable {
-    enum Part { case windows, screen }
-
-    let parts: [Part]
     let frame: CGRect
+    var button: CGRect { frame.insetBy(dx: (frame.width - Self.buttonSize) / 2, dy: (frame.height - Self.buttonSize) / 2) }
 
-    static let height: CGFloat = 84
-    static let button: CGFloat = 44
-    static let gap: CGFloat = 4
-    static let padding: CGFloat = 10
+    static let size = CGSize(width: 64, height: 84)
+    static let buttonSize: CGFloat = 44
 
-    init(_ parts: [Part], on screen: Desktop.Screen) {
-        self.parts = parts
-        let n = CGFloat(parts.count)
-        let width = 2 * Self.padding + n * Self.button + (n - 1) * Self.gap
+    init(on screen: Desktop.Screen) {
         let bottom = screen.visible.maxY - screen.visible.height * Theme.pillBottomFraction
-        frame = CGRect(x: (screen.visible.midX - width / 2).rounded(), y: (bottom - Self.height).rounded(), width: width, height: Self.height)
+        frame = CGRect(origin: CGPoint(x: (screen.visible.midX - Self.size.width / 2).rounded(), y: (bottom - Self.size.height).rounded()), size: Self.size)
     }
-
-    func frame(of part: Part) -> CGRect? {
-        parts.firstIndex(of: part).map { i in
-            CGRect(x: frame.maxX - Self.padding - Self.button - CGFloat(parts.count - 1 - i) * (Self.button + Self.gap),
-                   y: frame.midY - Self.button / 2, width: Self.button, height: Self.button)
-        }
-    }
-
-    func part(at p: CGPoint) -> Part? { parts.first { frame(of: $0)?.contains(p) == true } }
 }
 
 /// Every window side by side, each on its own display, none over another.
@@ -120,7 +85,7 @@ struct Spread: Equatable {
         var firstRow = 0
         seats = desktop.screens.flatMap { screen -> [Seat] in
             let area = CGRect(x: screen.visible.minX, y: screen.visible.minY,
-                              width: screen.visible.width, height: PickerBar([.screen], on: screen).frame.minY - screen.visible.minY)
+                              width: screen.visible.width, height: PickerBar(on: screen).frame.minY - screen.visible.minY)
                 .insetBy(dx: Self.margin.width, dy: Self.margin.height)
             let rows = Self.rows(of: desktop.windows.filter { desktop.screen(of: $0) == screen }, in: area)
             defer { firstRow += rows.count }
@@ -175,7 +140,6 @@ struct Pointing {
     /// Windows are left alone and only displays light up, for Record Entire Screen….
     private(set) var screensOnly: Bool
     private(set) var spread: Spread?
-    private(set) var hidesWindows = false
     /// The seat the arrows chose, until the pointer moves away from where it was.
     private var chosen: (id: CGWindowID, from: CGPoint)?
 
@@ -186,22 +150,18 @@ struct Pointing {
         self.desktop = desktop
         self.pointer = pointer
         self.screensOnly = screensOnly
-        hidesWindows = desktop.windows.contains(where: desktop.isHidden)
     }
 
-    /// The windows button is there only for windows that can't be seen to point at.
-    var bar: PickerBar? {
-        desktop.screen(at: pointer).map { PickerBar((hidesWindows || spread != nil ? [.windows] : []) + [.screen], on: $0) }
-    }
+    var bar: PickerBar? { desktop.screen(at: pointer).map(PickerBar.init(on:)) }
 
-    var part: PickerBar.Part? { chosen == nil ? bar?.part(at: pointer) : nil }
+    var isOnButton: Bool { chosen == nil && bar?.button.contains(pointer) == true }
 
     /// What a click would record. The bar covers what is under it, and the ground between
     /// spread windows is nothing. Bare desktop and the menu bar are the whole display.
     var lit: CaptureTarget? {
         if let chosen { return window(chosen.id).map(CaptureTarget.window) }
         guard let screen = desktop.screen(at: pointer), let bar else { return nil }
-        if bar.frame.contains(pointer) { return part == .screen ? .display(screen.display) : nil }
+        if bar.frame.contains(pointer) { return isOnButton ? .display(screen.display) : nil }
         if let spread { return spread.seat(at: pointer).flatMap { window($0.window.id) }.map(CaptureTarget.window) }
         let inMenuBar = pointer.y < screen.visible.minY
         if !screensOnly, !inMenuBar, let window = desktop.windows.first(where: { $0.bounds.contains(pointer) }) {
@@ -259,7 +219,6 @@ struct Pointing {
     mutating func see(_ now: Desktop) {
         guard now != desktop else { return }
         desktop = now
-        hidesWindows = now.windows.contains(where: now.isHidden)
         spread?.keep(now.windows)
         if let chosen, window(chosen.id) == nil { self.chosen = nil }
     }

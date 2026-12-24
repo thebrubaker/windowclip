@@ -64,36 +64,15 @@ func pointingCases() {
     expect("a window across both displays lights up from the first", at(CGPoint(x: 1400, y: 300), with(across)), "Across")
     expect("and from the second", at(CGPoint(x: 1500, y: 300), with(across)), "Across")
 
-    // What counts as hidden.
-    func hidden(_ desktop: Desktop) -> [String] { desktop.windows.filter(desktop.isHidden).map(\.title) }
-    check("windows wholly behind another are hidden", hidden(Fake.desktop) == ["Recipes", "Inbox"], "\(hidden(Fake.desktop))")
-    let under = Fake.window(30, "Under", "Under", 0, 0, 400, 100)
-    func covering(_ widths: [CGRect]) -> [String] {
-        hidden(Desktop(windows: widths.enumerated().map { CapturableWindow(id: 40 + CGWindowID($0.offset), app: "Over", title: "Over", pid: 1, bounds: $0.element) }
-            + [under], screens: [Fake.main]))
-    }
-    check("a quarter of it showing is enough to point at", covering([CGRect(x: 0, y: 0, width: 300, height: 100)]) == [])
-    check("less than a quarter is hidden", covering([CGRect(x: 0, y: 0, width: 301, height: 100)]) == ["Under"])
-    check("covers that overlap each other count once",
-          covering([CGRect(x: 0, y: 0, width: 200, height: 100), CGRect(x: 50, y: 0, width: 200, height: 100)]) == [])
-    check("and covers side by side add up",
-          covering([CGRect(x: 0, y: 0, width: 200, height: 100), CGRect(x: 200, y: 0, width: 150, height: 100)]) == ["Under"])
-    let away = Fake.window(31, "Away", "Away", -350, 300, 400, 100)
-    check("so is one that is nearly all off the display", hidden(Desktop(windows: [away], screens: [Fake.main])) == ["Away"])
-
     // The bar.
     let bar = at(Fake.onStack).bar!
-    check("the bar sits where the pill does", bar.frame.midX == 720 && bar.frame.maxY == (830 - 805 * 0.04).rounded() && bar.frame.height == 84, "\(bar.frame)")
-    check("the windows button is there when a window is hidden", bar.parts == [.windows, .screen])
-    let tidy = Desktop(windows: [Fake.editor, Fake.notes], screens: Fake.desktop.screens)
-    let short = at(Fake.onStack, tidy).bar!
-    check("and gone when none is", short.parts == [.screen], "\(short.parts)")
+    check("the bar sits where the pill does", bar.frame.midX == 720 && bar.frame.maxY == (830 - 805 * 0.04).rounded(), "\(bar.frame)")
+    check("with room for one button, in the middle", bar.frame.size == CGSize(width: 64, height: 84) && bar.button == CGRect(x: 698, y: bar.frame.midY - 22, width: 44, height: 44), "\(bar.button)")
     let side = at(Fake.onNotes).bar!
     check("the bar is on the display the pointer is on", side.frame.midX == 1940, "\(side.frame)")
-    let onScreen = CGPoint(x: bar.frame(of: .screen)!.midX, y: bar.frame.midY), onWindows = CGPoint(x: bar.frame(of: .windows)!.midX, y: bar.frame.midY)
-    expect("the screen button lights the whole display", at(onScreen, with(film)), "Main Display")
-    expect("the windows button lights nothing", at(onWindows, with(film)), "nothing")
-    expect("nor does the rest of the bar", at(CGPoint(x: bar.frame.minX + 3, y: bar.frame.midY), with(film)), "nothing")
+    let onButton = CGPoint(x: bar.button.midX, y: bar.button.midY)
+    expect("the button lights the whole display", at(onButton, with(film)), "Main Display")
+    expect("the rest of the bar lights nothing", at(CGPoint(x: bar.frame.minX + 3, y: bar.frame.midY), with(film)), "nothing")
 
     // Every window spread out.
     var p = at(Fake.onStack)
@@ -113,7 +92,7 @@ func pointingCases() {
         check("\(name): none is over another, and there is room for a title between", apart && spread.seats.count == desktop.windows.count)
         check("\(name): each is on its own display, clear of the menu bar and the bar", spread.seats.allSatisfy { seat in
             let screen = desktop.screen(of: seat.window)!
-            return screen.visible.contains(seat.frame) && seat.frame.maxY + 24 < PickerBar([.screen], on: screen).frame.minY
+            return screen.visible.contains(seat.frame) && seat.frame.maxY + 24 < PickerBar(on: screen).frame.minY
         })
         check("\(name): each keeps its shape, and none is larger than it is", spread.seats.allSatisfy {
             abs($0.frame.width / $0.frame.height - $0.window.bounds.width / $0.window.bounds.height) < 0.001 && $0.frame.width <= $0.window.bounds.width + 0.001
@@ -129,12 +108,12 @@ func pointingCases() {
     expect("a hidden window lights up where it was spread to", p, "Recipes")
     p.move(to: CGPoint(x: 20, y: 400))
     expect("the ground between is nothing, not the display", p, "nothing")
-    p.move(to: onScreen)
-    expect("the screen button still lights the display", p, "Main Display")
-    p.see(tidy)
-    check("the windows button stays while they are spread, to put them back", p.bar?.parts == [.windows, .screen])
-    p.toggleSpread()
-    check("and goes with the spread", p.spread == nil && p.bar?.parts == [.screen])
+    p.move(to: onButton)
+    expect("the bar's button still lights the display", p, "Main Display")
+    let tidy = Desktop(windows: [Fake.editor, Fake.notes], screens: Fake.desktop.screens)
+    p.go(.right)
+    check("the arrows take the light off it", !p.isOnButton && label(p.lit) == seats[0].window.title, label(p.lit))
+    check("the bar is the same with windows hidden, none hidden, or all spread out", p.bar == bar && at(Fake.onStack, tidy).bar == bar)
 
     p = at(Fake.onStack)
     p.toggleSpread()

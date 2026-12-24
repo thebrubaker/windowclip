@@ -194,20 +194,22 @@ enum Key: UInt16 { case esc = 53, enter = 36, tab = 48, right = 124, q = 12 }
         .compactMap { $0 as? CATextLayer }.filter { !$0.isHidden }.compactMap { $0.string as? String }
 }
 
-/// Where the bar draws the button being pointed at, from its left edge in points.
-@MainActor func drawnButton(_ part: PickerBar.Part, of bar: PickerBar) -> ClosedRange<CGFloat>? {
-    func row(_ pointedAt: PickerBar.Part?) -> [UInt8] {
-        var pixels = [UInt8](repeating: 0, count: Int(bar.frame.width) * 4)
-        let context = CGContext(data: &pixels, width: Int(bar.frame.width), height: 1, bitsPerComponent: 8, bytesPerRow: pixels.count,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let image = ImageRenderer(content: PickerBarView(bar: bar, pointedAt: pointedAt)).cgImage!
-        context.draw(image, in: CGRect(x: -PickerBarView.shadowMargin, y: -(CGFloat(image.height) / 2).rounded() - 18,
-                                       width: CGFloat(image.width), height: CGFloat(image.height)))
-        return pixels
-    }
-    let off = row(nil), on = row(part)
-    let lit = stride(from: 0, to: off.count, by: 4).filter { off[$0] != on[$0] }.map { CGFloat($0 / 4) }
-    return lit.isEmpty ? nil : lit.first!...(lit.last! + 1)
+/// The bar as drawn, one pixel to a point.
+@MainActor func drawnBar(isPointedAt: Bool) -> [UInt8] {
+    let w = Int(PickerBar.size.width), h = Int(PickerBar.size.height)
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let image = ImageRenderer(content: PickerBarView(isPointedAt: isPointedAt)).cgImage!
+    context.draw(image, in: CGRect(x: -PickerBarView.shadowMargin, y: -PickerBarView.shadowMargin, width: CGFloat(image.width), height: CGFloat(image.height)))
+    return pixels
+}
+
+/// What those pixels cover, in points from the bar's top left.
+func extent(where chosen: (Int) -> Bool) -> CGRect {
+    let w = Int(PickerBar.size.width)
+    return (0..<(w * Int(PickerBar.size.height))).filter { chosen($0 * 4) }
+        .reduce(CGRect.null) { $0.union(CGRect(x: $1 % w, y: $1 / w, width: 1, height: 1)) }
 }
 
 @MainActor func press(_ key: Key, _ flags: NSEvent.ModifierFlags = []) {
@@ -349,33 +351,44 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     // The bar.
     desk.open(at: Fake.onStack)
     let bar = Pointing(desktop: Fake.desktop, pointer: Fake.onStack).bar!
-    func button(_ part: PickerBar.Part) -> CGPoint { CGPoint(x: bar.frame(of: part)!.midX, y: bar.frame.midY) }
+    let onButton = CGPoint(x: bar.button.midX, y: bar.button.midY)
     let host = panel(over: Fake.main)?.contentView?.subviews.last?.frame ?? .zero
     check("the bar is drawn where its clicks land",
           host.insetBy(dx: PickerBarView.shadowMargin, dy: PickerBarView.shadowMargin)
               == CGRect(x: bar.frame.minX, y: 900 - bar.frame.maxY, width: bar.frame.width, height: bar.frame.height), "\(host)")
     check("the first click counts, on either display and on the bar",
-          [Fake.onStack, Fake.onNotes, button(.screen)].allSatisfy { clicked(at: $0)?.acceptsFirstMouse(for: nil) == true })
-    for part in bar.parts {
-        let want = bar.frame(of: part)!, got = drawnButton(part, of: bar)
-        check("so is its \(part) button", got.map { abs($0.lowerBound + bar.frame.minX - want.minX) <= 1 && abs($0.upperBound + bar.frame.minX - want.maxX) <= 1 } == true,
-              "\(String(describing: got)), want \(want.minX - bar.frame.minX)...\(want.maxX - bar.frame.minX)")
-    }
+          [Fake.onStack, Fake.onNotes, onButton].allSatisfy { clicked(at: $0)?.acceptsFirstMouse(for: nil) == true })
+    let off = drawnBar(isPointedAt: false), on = drawnBar(isPointedAt: true)
+    let button = bar.button.offsetBy(dx: -bar.frame.minX, dy: -bar.frame.minY)
+    let lights = extent { abs(Int(off[$0]) - Int(on[$0])) > 4 }
+    check("so is its button", lights == button, "\(lights), want \(button)")
+    let inside = CGRect(origin: .zero, size: bar.frame.size).insetBy(dx: 3, dy: 3)
+    let marks = extent { off[$0] > 90 && inside.contains(CGPoint(x: $0 / 4 % 64, y: $0 / 4 / 64)) }
+    check("and nothing else is drawn on it", !marks.isEmpty && button.contains(marks), "\(marks)")
     desk.point(at: Fake.onNotes)
     check("and moves to the display the pointer goes to", panel(over: Fake.main)?.contentView?.subviews.count == 1
               && panel(over: Fake.side)?.contentView?.subviews.count == 2)
-    desk.click(CGPoint(x: bar.frame.minX + 3, y: bar.frame.midY))
-    check("a click on the bar beside its buttons does nothing", desk.picked.isEmpty && picker.isVisible)
-    desk.point(at: button(.screen))
-    check("the screen button lifts the dim", seen(at: Fake.onStack) == .clear && seen(at: CGPoint(x: 1, y: 450)) == .ring && seen(at: Fake.onNotes) == .dim)
-    desk.click(button(.screen))
+    /// Clicks all over the bar but its button, looking at the ground after each.
+    func clicksRoundButton(leave ground: Seen) -> Bool {
+        stride(from: bar.frame.minX + 1, to: bar.frame.maxX, by: 7).allSatisfy { x in
+            stride(from: bar.frame.minY + 1, to: bar.frame.maxY, by: 7).allSatisfy { y in
+                if bar.button.contains(CGPoint(x: x, y: y)) { return true }
+                desk.click(CGPoint(x: x, y: y))
+                return picker.isVisible && desk.picked.isEmpty && seen(at: CGPoint(x: 20, y: 400)) == ground
+            }
+        }
+    }
+    check("no click on the rest of the bar picks anything or spreads the windows", clicksRoundButton(leave: .dim), "\(desk.picked)")
+    desk.point(at: onButton)
+    check("the button lifts the dim", seen(at: Fake.onStack) == .clear && seen(at: CGPoint(x: 1, y: 450)) == .ring && seen(at: Fake.onNotes) == .dim)
+    desk.click(onButton)
     check("and picks the whole display", desk.picked == ["Main Display"], "\(desk.picked)")
-    desk.open(at: button(.windows))
+    desk.open(at: onButton)
     let under = panel(over: Fake.main)?.contentView
     under?.mouseDown(with: mouse(.leftMouseDown))
     desk.pointer = Fake.onStack
     under?.mouseUp(with: mouse(.leftMouseUp))
-    check("a press on a button let go somewhere else does nothing", desk.picked.isEmpty && picker.isVisible && seen(at: Fake.onStack) == .clear, "\(desk.picked)")
+    check("a press on the button let go somewhere else does nothing", desk.picked.isEmpty && picker.isVisible && seen(at: Fake.onStack) == .clear, "\(desk.picked)")
 
     // Record Entire Screen….
     desk.open(at: Fake.onStack, screens: true)
@@ -393,9 +406,9 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     let all = Fake.desktop.windows
     FakeScreen.colour = .red
     FakeScreen.holding = [Fake.tides.id]
-    desk.open(at: Fake.onStack)
-    desk.click(button(.windows))
-    check("the windows button spreads every window, each a card at once",
+    desk.open(at: CGPoint(x: 20, y: 400))
+    press(.tab)
+    check("tab spreads every window, each a card at once",
           picker.isVisible && all.allSatisfy { seen(at: corner($0)) == .card(faint: true) }, "\(all.map { seen(at: corner($0)) })")
     check("over ground that hides the real ones", seen(at: CGPoint(x: 20, y: 400)) == .ground, "\(seen(at: CGPoint(x: 20, y: 400)))")
     pump(0.2)
@@ -414,8 +427,9 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     desk.click(CGPoint(x: 20, y: 400))
     check("a click on the ground picks nothing", desk.picked.isEmpty && picker.isVisible)
     check("and no title shows there", titles() == [], "\(titles())")
-    desk.point(at: button(.screen))
-    check("the screen button shows the real display again", seen(at: Fake.onStack) == .clear)
+    check("nor does a click on the bar put them back", clicksRoundButton(leave: .ground), "\(desk.picked)")
+    desk.point(at: onButton)
+    check("its button shows the real display again", seen(at: Fake.onStack) == .clear)
     desk.click(corner(Fake.recipes))
     check("a click picks the hidden window", desk.picked == ["Recipes"], "\(desk.picked)")
     pump(0.1)
@@ -424,7 +438,7 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     desk.open(at: Fake.onStack)
     press(.tab)
     pump(0.2)
-    check("tab spreads them too", seen(at: corner(Fake.mail)) == .picture(.red, faint: true) && livePictures.total == all.count, "\(livePictures.total) held")
+    check("their pictures are kept while they are spread", seen(at: corner(Fake.mail)) == .picture(.red, faint: true) && livePictures.total == all.count, "\(livePictures.total) held")
     press(.tab)
     pump(0.1)
     check("tab again puts them back", picker.isVisible && seen(at: Fake.onStack) == .clear && seen(at: Fake.onDesktop) == .dim)
