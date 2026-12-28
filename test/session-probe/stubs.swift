@@ -53,6 +53,9 @@ enum PillState {
     }
 }
 
+/// What choosing left on screen.
+final class PickerExit {}
+
 @MainActor final class PillController {
     var onStop: () -> Void = {}
     var onReveal: (URL) -> Void = { _ in }
@@ -64,13 +67,18 @@ enum PillState {
     var shownEscapeHints: [Bool] = []
     /// Every state shown or updated to, by name.
     var states: [String] = []
-    func show(_ s: PillState) {
+    /// Whether each pill shown came with what choosing left on screen.
+    var exits: [Bool] = []
+    var updates = 0
+    var hides = 0
+    func show(_ s: PillState, from exit: PickerExit? = nil) {
+        exits.append(exit != nil)
         shownSources.append(source.isAgent ? "agent(\(source.label ?? ""))" : "human")
         shownEscapeHints.append(showsEscapeHint)
         states.append(s.name)
     }
-    func update(_ s: PillState) { if states.last != s.name { states.append(s.name) } }
-    func hide() {}
+    func update(_ s: PillState) { updates += 1; if states.last != s.name { states.append(s.name) } }
+    func hide() { hides += 1 }
     func fadeOut(duration: TimeInterval = 0.5, completion: @escaping () -> Void = {}) { completion() }
     func cancelFade() {}
 }

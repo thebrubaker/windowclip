@@ -59,11 +59,11 @@ let recorderPadding = CGFloat(Double(ProcessInfo.processInfo.environment["RECORD
 
 @MainActor func layers<T: CALayer>(_ type: T.Type) -> [T] {
     func below(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(below) }
-    return panels().compactMap { $0.contentView?.subviews.first?.layer }.flatMap(below).compactMap { $0 as? T }
+    return drawings().flatMap(below).compactMap { $0 as? T }
 }
 
 @MainActor func barShown() -> PickerBarView? {
-    [Fake.main, Fake.side].flatMap { panel(over: $0)?.contentView?.subviews ?? [] }.lazy.compactMap { ($0 as? NSHostingView<PickerBarView>)?.rootView }.first
+    [Fake.main, Fake.side].lazy.compactMap { (barView(over: $0) as? NSHostingView<PickerBarView>)?.rootView }.first
 }
 
 @MainActor func until(_ seconds: Double = 5, _ done: () -> Bool) -> Bool {

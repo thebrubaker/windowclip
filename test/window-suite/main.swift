@@ -112,7 +112,7 @@ var pillStates: [(name: String, state: PillState, isLive: Bool)] = []
     let pill = PillController()
     for (name, state, isLive) in pillStates {
         let want = isLive ? stays : goes
-        for (how, set) in [("shown", pill.show), ("updated to", pill.update)] as [(String, (PillState) -> Void)] {
+        for (how, set) in [("shown", { pill.show($0) }), ("updated to", pill.update)] as [(String, (PillState) -> Void)] {
             set(state)
             let got = closingSetup(pill)
             check("pill \(how) \(name), setup closes", got == want, "\(got), want \(want)")
@@ -158,6 +158,8 @@ MainActor.assumeIsolated {
     settingsCases()
     pickerCases()
     barCases()
+    exitCases()
+    placeCases()
     frontCases()
     stallCase()
 }

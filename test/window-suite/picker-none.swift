@@ -22,3 +22,5 @@ func pointingCases() {}
 @MainActor func stallCase() {}
 @MainActor func stallChild() -> Never { finish() }
 @MainActor func barCases() {}
+@MainActor func exitCases() {}
+@MainActor func placeCases() {}

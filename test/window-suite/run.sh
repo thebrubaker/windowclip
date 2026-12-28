@@ -17,6 +17,7 @@ trap 'rm -rf "$WORK"' EXIT
 if [[ -f "$SRC/Pointing.swift" ]]; then
   PICKER=("$HERE"/{picker,desk}.swift "$SRC"/{PickerController,PickerHighlight,PickerBarView,Pointing,WindowPicture,CaptureTarget}.swift)
   if [[ -f "$SRC/WindowRaiser.swift" ]]; then PICKER+=("$HERE/front.swift" "$SRC/WindowRaiser.swift"); else PICKER+=("$HERE/front-none.swift"); fi
+  if [[ -f "$SRC/PickerExit.swift" ]]; then PICKER+=("$HERE/sheet.swift" "$SRC/PickerExit.swift"); else PICKER+=("$HERE/sheet-none.swift"); fi
   if [[ -f "$SRC/BarShelf.swift" ]]; then
     PICKER+=("$HERE"/{bar,bar-stubs,movie}.swift "$SRC"/{BarShelf,PickerLarger,Backgrounds,RecentRecordings}.swift "$TREE/cmd/recorder/Sizing.swift")
     if [[ -f "$SRC/RecordingDrag.swift" ]]; then PICKER+=("$HERE/drag.swift" "$SRC/RecordingDrag.swift"); else PICKER+=("$HERE/drag-none.swift"); fi

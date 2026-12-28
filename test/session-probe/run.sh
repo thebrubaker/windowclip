@@ -50,6 +50,11 @@ if grep -q bringForward "$SRC/SessionController.swift"; then
 else
   FRONT_CASE=("$HERE/a/front-case-none.swift")
 fi
+if [[ -f "$SRC/PickerExit.swift" ]]; then
+  FRONT_CASE+=("$HERE/a/exit-case.swift")
+else
+  FRONT_CASE+=("$HERE/a/exit-case-none.swift")
+fi
 if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
   [[ -f "$SRC/QuickShortcut.swift" ]] && QUICK+=("$SRC/QuickShortcut.swift")

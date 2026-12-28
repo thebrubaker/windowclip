@@ -20,7 +20,8 @@ import AppKit
         }
         outputURL = output; isRunning = true; isArmed = true
     }
-    func go() {}
+    static var onGo: () -> Void = {}
+    func go() { Self.onGo() }
     func stop() { isRunning = false; let cb = onExit; Task { @MainActor in cb(0) } }
     func cancel() { onExit = { _ in }; isRunning = false; outputURL = nil }
     func finishBeforeExit(timeout: TimeInterval) -> Int32? { onExit = { _ in }; isRunning = false; return 0 }

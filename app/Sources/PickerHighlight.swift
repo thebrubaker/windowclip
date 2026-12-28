@@ -103,6 +103,14 @@ final class PickerHighlight {
         showSpread(scene.spread, animated: animated)
     }
 
+    /// The lit window is on its way to the front of whatever covers it.
+    func uncover() {
+        guard case let .window(frame, covers) = shown.subject, !covers.isEmpty else { return }
+        var scene = shown
+        scene.subject = .window(frame, covers: [])
+        show(scene, animated: true)
+    }
+
     private func showSubject(_ subject: PickerScene.Subject, icon: CGRect?) {
         let all = CGPath(rect: root.bounds, transform: nil)
         var clear: CGPath = CGMutablePath()

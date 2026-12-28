@@ -140,38 +140,60 @@ func drawPointer(at p: CGPoint, in context: CGContext) {
 /// A layer as Core Animation puts it on a screen. `CALayer.render(in:)` draws shadows too
 /// sharp at anything but 1x.
 @MainActor func drawn(_ layer: CALayer) -> CGImage {
-    let size = CGSize(width: layer.bounds.width * scale, height: layer.bounds.height * scale)
-    let kind = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: Int(size.width), height: Int(size.height), mipmapped: false)
-    kind.usage = [.renderTarget, .shaderRead]
-    kind.storageMode = .shared
-    let device = MTLCreateSystemDefaultDevice()!, texture = device.makeTexture(descriptor: kind)!
-    let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-    let renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: sRGB])
     let page = CALayer()
-    page.frame = CGRect(origin: .zero, size: size)
+    page.frame = CGRect(x: 0, y: 0, width: layer.bounds.width * scale, height: layer.bounds.height * scale)
     layer.removeFromSuperlayer()
     layer.anchorPoint = .zero
     layer.position = .zero
     layer.transform = CATransform3DMakeScale(scale, scale, 1)
     page.addSublayer(layer)
-    renderer.layer = page
-    renderer.bounds = page.bounds
-    CATransaction.flush()
-    renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
-    renderer.addUpdate(page.bounds)
-    renderer.render()
-    renderer.endFrame()
-    let wait = device.makeCommandQueue()!.makeCommandBuffer()!
-    wait.commit()
-    wait.waitUntilCompleted()
-    let width = Int(size.width), height = Int(size.height)
-    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: sRGB,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-    // Its first row is the bottom one.
-    for y in 0..<height {
-        texture.getBytes(context.data! + (height - 1 - y) * width * 4, bytesPerRow: width * 4, from: MTLRegionMake2D(0, y, width, 1), mipmapLevel: 0)
+    return Film(page).frame(at: 0)
+}
+
+/// Core Animation's own renderer, on a layer in pixels.
+@MainActor final class Film {
+    private let page: CALayer
+    private let queue: MTLCommandQueue
+    private let texture: MTLTexture
+    private let renderer: CARenderer
+    private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    init(_ page: CALayer) {
+        self.page = page
+        let kind = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: Int(page.bounds.width), height: Int(page.bounds.height), mipmapped: false)
+        kind.usage = [.renderTarget, .shaderRead]
+        kind.storageMode = .shared
+        let device = MTLCreateSystemDefaultDevice()!
+        queue = device.makeCommandQueue()!
+        texture = device.makeTexture(descriptor: kind)!
+        renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: sRGB, kCARendererMetalCommandQueue: queue])
+        renderer.layer = page
+        renderer.bounds = page.bounds
+        CATransaction.flush()
     }
-    return context.makeImage()!
+
+    /// `time` moves a page whose own clock is stopped.
+    func frame(at time: TimeInterval) -> CGImage {
+        page.timeOffset = time
+        CATransaction.flush()
+        // Each frame is drawn over what the texture holds.
+        let width = texture.width, height = texture.height
+        texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: width * height * 4), bytesPerRow: width * 4)
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(page.bounds)
+        renderer.render()
+        renderer.endFrame()
+        let wait = queue.makeCommandBuffer()!
+        wait.commit()
+        wait.waitUntilCompleted()
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: sRGB,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        // Its first row is the bottom one.
+        for y in 0..<height {
+            texture.getBytes(context.data! + (height - 1 - y) * width * 4, bytesPerRow: width * 4, from: MTLRegionMake2D(0, y, width, 1), mipmapLevel: 0)
+        }
+        return context.makeImage()!
+    }
 }
 
 @MainActor func draw(_ view: PickerBarView, at frame: CGRect, in context: CGContext) {

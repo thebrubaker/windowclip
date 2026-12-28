@@ -153,7 +153,7 @@ enum FakeScreen {
     }
 }
 
-/// What a display shows at a point: everything the panel over it draws there. The lit
+/// What a display shows at a point: everything drawn over it there. The lit
 /// spread window is at full strength and the rest are `faint`.
 enum Seen: Equatable { case clear, dim, ring, ground, card(faint: Bool), picture(Colour, faint: Bool), other(String) }
 
@@ -166,7 +166,7 @@ enum Seen: Equatable { case clear, dim, ring, ground, card(faint: Bool), picture
 
 /// Red, green, blue and alpha, or nil with no panel there.
 @MainActor func pixel(at p: CGPoint) -> [Int]? {
-    guard let screen = Fake.desktop.screen(at: p), let root = panel(over: screen)?.contentView?.subviews.first?.layer else { return nil }
+    guard let screen = Fake.desktop.screen(at: p), let root = drawing(over: screen) else { return nil }
     var pixel = [UInt8](repeating: 0, count: 4)
     let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -196,7 +196,7 @@ enum Key: UInt16 { case esc = 53, enter = 36, tab = 48, right = 124, q = 12 }
 
 /// The window titles on show, on every display.
 @MainActor func titles() -> [String] {
-    panels().filter { $0.contentView != nil }.flatMap { $0.contentView?.subviews.first?.layer?.sublayers ?? [] }
+    drawings().flatMap { $0.sublayers ?? [] }
         .compactMap { $0 as? CATextLayer }.filter { !$0.isHidden }.compactMap { $0.string as? String }
 }
 
@@ -362,7 +362,7 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     desk.open(at: Fake.onStack)
     let bar = Pointing(desktop: Fake.desktop, pointer: Fake.onStack).bar!
     let onButton = CGPoint(x: bar.button.midX, y: bar.button.midY)
-    let host = panel(over: Fake.main)?.contentView?.subviews.last?.frame ?? .zero
+    let host = barView(over: Fake.main)?.frame ?? .zero
     check("the bar is drawn where its clicks land",
           host.insetBy(dx: PickerBarView.shadowMargin, dy: PickerBarView.shadowMargin)
               == CGRect(x: bar.frame.minX, y: 900 - bar.frame.maxY, width: bar.frame.width, height: bar.frame.height), "\(host)")
@@ -376,8 +376,7 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     let marks = extent { off[$0] > 90 && inside.contains(CGPoint(x: $0 / 4 % 64, y: $0 / 4 / 64)) }
     check("and nothing else is drawn on it", !marks.isEmpty && button.contains(marks), "\(marks)")
     desk.point(at: Fake.onNotes)
-    check("and moves to the display the pointer goes to", panel(over: Fake.main)?.contentView?.subviews.count == 1
-              && panel(over: Fake.side)?.contentView?.subviews.count == 2)
+    check("and moves to the display the pointer goes to", barView(over: Fake.main) == nil && barView(over: Fake.side) != nil)
     /// Clicks all over the bar but its button, looking at the ground after each.
     func clicksRoundButton(leave ground: Seen) -> Bool {
         stride(from: bar.frame.minX + 1, to: bar.frame.maxX, by: 7).allSatisfy { x in

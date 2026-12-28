@@ -75,6 +75,16 @@ final class PillController {
         }
     }
 
+    /// The bar turning into this pill.
+    private var arrival: PickerExit?
+    /// The bar's display, for a take picked there.
+    private var barDisplay: CGDirectDisplayID?
+    /// Where the pill would be if it hadn't gone there. Every other take still finds it here.
+    private var usualFrame: NSRect?
+    /// A display without its menu bar and Dock: one by its id, and whichever the pill is on.
+    var room: (CGDirectDisplayID) -> NSRect? = { id in NSScreen.screens.first { $0.displayID == id }?.visibleFrame }
+    var usualRoom: (NSWindow) -> NSRect? = { ($0.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame }
+
     /// Invalidates in-flight fades. Without it, a fade that gets cancelled
     /// mid-flight still runs its completion handler and hides the pill.
     private var fadeToken = 0
@@ -104,20 +114,25 @@ final class PillController {
         return "\(Int(f.minX)),\(Int(top)),\(Int(f.width)),\(Int(f.height))"
     }
 
-    func show(_ newState: PillState) {
+    /// `exit` is what choosing left on screen, when a pick there began this take.
+    func show(_ newState: PillState, from exit: PickerExit? = nil) {
+        finishArriving()
         state = newState
         // A fade still running from the last session must not hide this one.
         fadeToken += 1
         let panel = panel ?? makePanel()
         panel.showsLiveTake = newState.isLiveTake
         hosting?.rootView = rootView()
+        choosePlace(for: panel, on: exit?.display)
         layout(panel)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
+        if let exit { arrive(from: exit) }
     }
 
     func update(_ newState: PillState) {
         guard panel != nil else { return show(newState) }
+        finishArriving()
         state = newState
         panel?.showsLiveTake = newState.isLiveTake
         hosting?.rootView = rootView()
@@ -125,6 +140,7 @@ final class PillController {
     }
 
     func hide() {
+        finishArriving()
         panel?.showsLiveTake = false
         panel?.orderOut(nil)
         panel?.alphaValue = 1
@@ -133,6 +149,7 @@ final class PillController {
     /// The "Saved ✓" flash doesn't blink out — it fades, so the end of a session
     /// reads as a settling rather than a disappearance.
     func fadeOut(duration: TimeInterval = 0.5, completion: @escaping () -> Void = {}) {
+        finishArriving()
         guard let panel, panel.isVisible else { return completion() }
         fadeToken += 1
         let token = fadeToken
@@ -161,6 +178,7 @@ final class PillController {
     }
 
     func close() {
+        finishArriving()
         panel?.showsLiveTake = false
         panel?.orderOut(nil)
         panel = nil
@@ -224,6 +242,52 @@ final class PillController {
         return panel
     }
 
+    // MARK: - Turning into the pill
+
+    private static let arriving = "arriving"
+
+    /// The bar's shape shrinks to the pill's under it, and the pill comes in as it gets there.
+    private func arrive(from exit: PickerExit) {
+        guard let panel, let hosting,
+              exit.shrink(into: panel.frame.insetBy(dx: Theme.pillShadowMargin, dy: Theme.pillShadowMargin)) else { return }
+        arrival = exit
+        hosting.wantsLayer = true
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 0, 1]
+        fade.keyTimes = [0, 0.5, 1]
+        fade.duration = PickerExit.duration
+        hosting.layer?.add(fade, forKey: Self.arriving)
+    }
+
+    private func finishArriving() {
+        guard let arrival else { return }
+        self.arrival = nil
+        arrival.end()
+        hosting?.layer?.removeAnimation(forKey: Self.arriving)
+    }
+
+    // MARK: - Where it goes
+
+    private func choosePlace(for panel: PillPanel, on display: CGDirectDisplayID?) {
+        barDisplay = display
+        if display == nil {
+            if let usualFrame { panel.setFrame(usualFrame, display: false) }
+            usualFrame = nil
+        } else if usualFrame == nil {
+            usualFrame = usualRoom(panel).map { Self.place(panel.frame.size, in: $0) }
+        }
+    }
+
+    private static func place(_ size: NSSize, in visible: NSRect) -> NSRect {
+        let pillBottom = visible.minY + visible.height * Theme.pillBottomFraction
+        return NSRect(
+            x: (visible.midX - size.width / 2).rounded(),
+            // The window bottom sits a shadow-margin below the capsule bottom.
+            y: (pillBottom - Theme.pillShadowMargin).rounded(),
+            width: size.width, height: size.height
+        )
+    }
+
     /// Size to the SwiftUI content and pin bottom-center, `pillBottomFraction` of
     /// the visible frame above the bottom (mockup's `bottom-[4%]`). The visible
     /// frame excludes the Dock, so the pill never lands under it.
@@ -234,16 +298,8 @@ final class PillController {
         // content out, so force the pass before trusting it.
         hosting.layoutSubtreeIfNeeded()
         let size = hosting.fittingSize
-        let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { return }
-
-        let pillBottom = visible.minY + visible.height * Theme.pillBottomFraction
-        let origin = NSPoint(
-            x: (visible.midX - size.width / 2).rounded(),
-            // The window bottom sits a shadow-margin below the capsule bottom.
-            y: (pillBottom - Theme.pillShadowMargin).rounded()
-        )
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        guard let visible = barDisplay.flatMap(room) ?? usualRoom(panel) else { return }
+        panel.setFrame(Self.place(size, in: visible), display: true)
         hosting.frame = panel.contentView?.bounds ?? NSRect(origin: .zero, size: size)
     }
 }

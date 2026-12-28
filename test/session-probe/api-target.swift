@@ -6,6 +6,8 @@ struct CapturableWindow: Equatable { let id: CGWindowID; let app: String }
 @MainActor final class PickerController {
     var onPick: (CaptureTarget) -> Void = { _ in }
     var onCancel: () -> Void = {}
+    /// The last pick's, kept until the next time choosing starts.
+    var exit: PickerExit?
     static var shows = 0
     static var icon: CGRect?
     func show() { Self.shows += 1 }
@@ -15,7 +17,11 @@ struct CapturableWindow: Equatable { let id: CGWindowID; let app: String }
     func close(cancelled: Bool) {}
 }
 
-@MainActor func pick(_ s: SessionController, _ w: CapturableWindow) { picker(of: s).onPick(.window(w)) }
+@MainActor func pick(_ s: SessionController, _ w: CapturableWindow) { picked(s, .window(w)) }
+@MainActor func picked(_ s: SessionController, _ target: CaptureTarget) {
+    picker(of: s).exit = PickerExit()
+    picker(of: s).onPick(target)
+}
 
 @MainActor func startWindowTake(
     _ s: SessionController, _ w: CapturableWindow, source: SessionSource, output: URL?,

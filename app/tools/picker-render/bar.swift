@@ -201,4 +201,5 @@ private struct TakesFiles: View {
         y += bar.frame.height + 18
     }
     write(context.makeImage()!, "4F-bar-from-square-to-full")
+    drawFilm(contents, picked: chartPicture, over: codePicture)
 }

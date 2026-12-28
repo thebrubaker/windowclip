@@ -234,7 +234,7 @@ final class SessionController {
         picker.onPick = { [weak self] target in
             guard let self else { return }
             if case let .window(window) = target { bringForward(window) }
-            beginCountdown(for: target, request: .human)
+            beginCountdown(for: target, request: .human, from: picker.exit)
         }
         picker.onCancel = { [weak self] in self?.phase = .idle }
     }
@@ -433,7 +433,7 @@ final class SessionController {
 
     // MARK: - Countdown
 
-    private func beginCountdown(for target: CaptureTarget, request: SessionRequest) {
+    private func beginCountdown(for target: CaptureTarget, request: SessionRequest, from exit: PickerExit? = nil) {
         self.request = request
         takeNumber += 1
         self.target = target
@@ -465,7 +465,7 @@ final class SessionController {
             if phase == .countdown { beginRecording() }
             return
         }
-        pill.show(.countdown(remaining: countdownRemaining, appName: target.label))
+        pill.show(.countdown(remaining: countdownRemaining, appName: target.label), from: exit)
         startTimer(interval: 1) { [weak self] in self?.tickCountdown() }
 
         // The countdown is dead time we were paying twice: the user waited it

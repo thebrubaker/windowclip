@@ -68,12 +68,18 @@ final class PickerController {
     var shelf = BarShelf.shared
     /// Seconds the bar waits to learn whether the last recording is still there. The dim never waits.
     var shelfLimit: TimeInterval = 0.15
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     private struct Overlay {
+        /// Takes the keys and the clicks, and shows nothing.
         let panel: PickerPanel
-        let highlight: PickerHighlight
+        /// Under it, shows everything.
+        let sheet: PickerSheet
         let screen: Desktop.Screen
     }
+
+    /// What the last pick left on screen, for the pill to take over.
+    private(set) var exit: PickerExit?
 
     private var overlays: [Overlay] = []
     private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
@@ -128,6 +134,8 @@ final class PickerController {
     /// `icon` is the menu bar icon, when a click on it opened this.
     func show(icon: CGRect? = nil) {
         guard !isVisible else { return }
+        exit?.end()
+        exit = nil
         opened = look()
         guard !opened.screens.isEmpty else { return onCancel() }
         pointing = Pointing(desktop: opened, pointer: pointer(), icon: icon, holdings: nil)
@@ -137,7 +145,10 @@ final class PickerController {
         shelf.refresh()
         overlays = opened.screens.map(makeOverlay)
         draw(animated: false)
-        for overlay in overlays { overlay.panel.orderFrontRegardless() }
+        for overlay in overlays {
+            overlay.sheet.orderFrontRegardless()
+            overlay.panel.orderFrontRegardless()
+        }
         takeKeys()
         installKeyMonitor()
         watchForSleep()
@@ -161,8 +172,13 @@ final class PickerController {
         dropPhotos()
         dropFront()
         larger.show(nil, animated: false)
+        let isCut = cancelled || reducesMotion()
+        if !cancelled { exit = makeExit(isCut: isCut) }
         for overlay in overlays {
-            overlay.highlight.show(PickerScene(), animated: false)
+            if isCut {
+                overlay.sheet.highlight.show(PickerScene(), animated: false)
+                overlay.sheet.orderOut(nil)
+            }
             if dragged?.holds(overlay.panel) != true { overlay.panel.orderOut(nil) }
         }
         overlays = []
@@ -170,6 +186,14 @@ final class PickerController {
         bar = nil
         contents = BarContents()
         if cancelled { onCancel() }
+    }
+
+    private func makeExit(isCut: Bool) -> PickerExit? {
+        guard let here = overlays.first(where: { bar != nil && bar?.superview === $0.sheet.shelf }) ?? overlayUnderPointer else { return nil }
+        guard !isCut else { return PickerExit(display: here.screen.display.id) }
+        let margin = PickerBarView.shadowMargin
+        return PickerExit(display: here.screen.display.id, sheets: overlays.map(\.sheet),
+                          bar: bar.map { .init(sheet: here.sheet, place: $0.frame.insetBy(dx: margin, dy: margin)) })
     }
 
     private func end(_ why: String) {
@@ -181,33 +205,35 @@ final class PickerController {
         let main = opened.screens.first { $0.frame.origin == .zero } ?? screen
         let frame = CGRect(x: screen.frame.minX, y: main.frame.maxY - screen.frame.maxY,
                            width: screen.frame.width, height: screen.frame.height)
-        let panel = PickerPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .screenSaver
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.hidesOnDeactivate = false
-        panel.canHide = false
-        panel.animationBehavior = .none
-        panel.isReleasedWhenClosed = false
+        func cover<Panel: NSPanel>(_: Panel.Type) -> Panel {
+            let panel = Panel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.level = .screenSaver
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.hidesOnDeactivate = false
+            panel.canHide = false
+            panel.animationBehavior = .none
+            panel.isReleasedWhenClosed = false
+            return panel
+        }
+        let panel = cover(PickerPanel.self), sheet = cover(PickerSheet.self)
+        sheet.show(on: screen)
         // Said outright, because a clear panel otherwise lets clicks fall through it.
         panel.ignoresMouseEvents = false
+        sheet.ignoresMouseEvents = true
 
-        let highlight = PickerHighlight(screen: screen)
         let view = PickerOverlayView(frame: CGRect(origin: .zero, size: frame.size))
         view.onPress = { [weak self] in self?.press() }
         view.onClick = { [weak self] in self?.release() }
         view.onCancel = { [weak self] in self?.end("right click") }
         view.onDrag = { [weak self, weak view] in if let view { self?.drag($0, from: view) } }
         view.onScroll = { [weak self] in self?.scroll($0) }
-        let drawing = NSView(frame: view.bounds)
-        drawing.layer = highlight.root
-        drawing.wantsLayer = true
-        view.addSubview(drawing)
         panel.contentView = view
         panel.setFrame(frame, display: false)
-        return Overlay(panel: panel, highlight: highlight, screen: screen)
+        sheet.setFrame(frame, display: false)
+        return Overlay(panel: panel, sheet: sheet, screen: screen)
     }
 
     /// Only one panel can hold the keyboard, and something else may take it meanwhile.
@@ -250,7 +276,7 @@ final class PickerController {
         let scene = pointing.scene(photos: photos)
         if scene != shown {
             shown = scene
-            for overlay in overlays { overlay.highlight.show(scene, animated: animated) }
+            for overlay in overlays { overlay.sheet.highlight.show(scene, animated: animated) }
         }
         drawBar()
         drawLarger(animated: animated)
@@ -270,7 +296,8 @@ final class PickerController {
     }
 
     private func drawBar() {
-        guard let layout = pointing.bar, let overlay = overlayUnderPointer, let view = overlay.panel.contentView else { return }
+        guard let layout = pointing.bar, let overlay = overlayUnderPointer else { return }
+        let view = overlay.sheet.shelf
         let content = PickerBarView(bar: layout, contents: contents, pointedAt: pointing.part)
         if bar?.superview === view, bar?.rootView == content { return }
         let host = bar ?? NSHostingView(rootView: content)
@@ -289,7 +316,7 @@ final class PickerController {
         }
         let screen = overlay.screen.frame
         larger.show(subject, at: CGRect(x: place.minX - screen.minX, y: screen.maxY - place.maxY, width: place.width, height: place.height),
-                    on: overlay.highlight.root, scale: overlay.screen.scale, animated: animated)
+                    on: overlay.sheet.highlight.root, scale: overlay.screen.scale, animated: animated)
     }
 
     /// Taken as the pointer comes to the backgrounds, and again if another window is in
