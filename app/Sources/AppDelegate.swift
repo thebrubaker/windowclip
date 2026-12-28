@@ -10,7 +10,7 @@
 
 import AVFoundation
 import AppKit
-import UniformTypeIdentifiers
+import Combine
 
 struct LaunchOptions {
     var debugShow: String?
@@ -42,11 +42,6 @@ struct LaunchOptions {
     var debugHover = false
     /// Exercise the Finder-reveal call directly, then quit.
     var debugReveal = false
-    /// Fire the status menu's Nth "Recent Recordings" item — the real NSMenuItem,
-    /// its real target/action — then quit. A menu item is only as good as what
-    /// happens when it is clicked, and clicking one for real needs the
-    /// Accessibility grant, which only auto-paste asks for and no debug run may assume.
-    var debugRevealRecent: Int?
     /// Dress a debug surface as an agent-initiated session (violet ring +
     /// attribution). The agent pill has its own text runs — "Claude · Recording
     /// Linear…", "Claude · 0:42" — and a text run that can't be summoned can't be
@@ -83,14 +78,13 @@ struct LaunchOptions {
     /// Fire a row's real action — the same closure a click runs — then quit. A
     /// button is only as good as what happens when it's pressed, and pressing one
     /// for real needs the Accessibility grant, which only auto-paste asks for.
-    /// Same trick as `--debug-reveal-recent`.
     var debugSetupAction: PermissionKind?
     /// Fire the status-menu item whose title contains this text, then quit.
     var debugFireMenu: String?
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What `state.json` says about the quick hotkey: "none", or "registered <keys>" / "failed <keys> (OSStatus n)".
     private var quickHotkeyState = "none"
     private var quickRegistrations: [QuickRegistration] = []
@@ -102,13 +96,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pill: PillController?
     private var picker: PickerController?
     private var session: SessionController?
-    private var statusItem: NSStatusItem?
+    private lazy var statusIcon = makeStatusIcon()
     private var voiceSend: RemoteVoiceSend?
     private var control: ControlServer?
+    private lazy var permissions = SetupModel()
     private var setup: SetupController?
+    private var settings: SettingsController?
+    private var following: Set<AnyCancellable> = []
     /// Debug-only: see `showDebugBackdrop`.
     private var backdrop: NSWindow?
-    /// Re-reads TCC while the setup window is up: see `startStatusPolling`.
+    /// Re-reads TCC while the setup or settings window is up: see `startStatusPolling`.
     private var statusPoll: Timer?
     /// The setup window can be dismissed twice on the way out (Done, then
     /// `windowWillClose` as the app tears down). Debug runs quit on dismissal, so
@@ -133,8 +130,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if options.debugReveal {
             revealInFinder(Self.newestRecording())
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
-        } else if let index = options.debugRevealRecent {
-            runDebugRevealRecent(index)
         } else if let surface = options.debugShow {
             runDebugSurface(surface)
         } else if let target = options.debugRecord {
@@ -200,8 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerQuickRecord(session: session, identity: identity)
         startRemoteVoice(session: session)
         watchFrontApp(session: session, identity: identity)
+        session.onPhaseChange = { [weak self] phase in
+            self?.statusIcon.light(phase == .picking)
+            self?.updateStepAside()
+        }
+        Backgrounds.shared.changes.sink { [weak session] in session?.backgroundsChanged() }.store(in: &following)
 
-        installStatusItem()
+        statusIcon.install()
+        NSApp.mainMenu = SettingsController.mainMenu(settings: #selector(showSettings), target: self)
         BarShelf.shared.refresh()
         startControlServer(session: session)
         session.stateFile = StateFile(app: { [weak self] in self?.selfReport() ?? [:] })
@@ -251,7 +252,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateStepAside() }
         }
-        session.onPhaseChange = { [weak self] _ in self?.updateStepAside() }
         updateStepAside()
     }
 
@@ -459,194 +459,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Not the interface — the app is the pill and the picker. This exists so an
-    /// agent app with no Dock icon has a visible way to quit, and (DIG-795) so the
-    /// last five recordings stay findable after their pill has faded.
-    private func installStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let identity = AppIdentity.current
-        item.button?.image = NSImage(
-            systemSymbolName: "record.circle",
-            accessibilityDescription: identity.name
-        )
-        if !identity.statusTitle.isEmpty {
-            item.button?.title = identity.statusTitle
-            item.button?.imagePosition = .imageLeading
+    private func makeStatusIcon() -> StatusIcon {
+        let icon = StatusIcon()
+        icon.onClick = { [weak self] in self?.session?.toggle(icon: $0) }
+        icon.onSettings = { [weak self] in self?.showSettings() }
+        icon.allowAccessibility = { [weak self] in
+            guard let self, AppIdentity.current.pastes, !AutoPaste.hasAccess else { return nil }
+            return allowAccessibility
         }
-        let menu = NSMenu()
-        // The recents section decides its own enablement (a file that has moved
-        // is shown greyed rather than firing into nothing), so AppKit's automatic
-        // validation has to stay out of it.
-        menu.autoenablesItems = false
-        menu.delegate = self
-        rebuildMenu(menu)
-        item.menu = menu
-        statusItem = item
+        icon.voice = { [weak self] in
+            guard let voice = self?.voiceSend else { return nil }
+            return (voice.isOn, voice.toggle)
+        }
+        return icon
     }
 
-    /// Rebuilt every time the menu is about to open, not once at launch: the
-    /// history changes underneath it as recordings are made, and a file's
-    /// existence is only worth checking at the moment someone can click it.
-    private func rebuildMenu(_ menu: NSMenu) {
-        menu.removeAllItems()
+    // MARK: - Settings
 
-        let record = NSMenuItem(
-            title: "Record a Window…", action: #selector(recordFromMenu), keyEquivalent: "r"
-        )
-        record.keyEquivalentModifierMask = [.command, .option]
-        record.target = self
-        menu.addItem(record)
-
-        let screen = NSMenuItem(
-            title: "Record Entire Screen…", action: #selector(recordScreenFromMenu), keyEquivalent: ""
-        )
-        screen.target = self
-        screen.isEnabled = true
-        menu.addItem(screen)
-
-        menu.addItem(.separator())
-        let header = NSMenuItem(title: "Recent Recordings", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        let entries = RecentRecordings.shared.entries
-        if entries.isEmpty {
-            let empty = NSMenuItem(title: "Nothing yet", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            empty.indentationLevel = 1
-            menu.addItem(empty)
-        } else {
-            for entry in entries { menu.addItem(recentItem(for: entry)) }
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(backgroundMenuItem())
-
-        menu.addItem(.separator())
-
-        // A section of its own, NOT grouped with Quit. macOS gives Quit a
-        // system-supplied glyph, and an icon on any item makes AppKit reserve an icon
-        // column for that whole section — so sharing Quit's group pushed this item
-        // right to align with Quit's *text* while filling nothing, and it read as
-        // accidentally indented next to every other row in the menu. (Seen; the menu
-        // dump reports `image=yes` on Quit and nothing else.) Its own section puts it
-        // back on the same left edge as "Record a Window…".
-        //
-        // It exists because a grant can be revoked at any time, months later, by
-        // someone who has long forgotten this window existed. Without a way back the
-        // app just quietly stops working — the exact failure this feature prevents,
-        // reintroduced one level up. Ellipsis: it opens a window that wants something.
-        let permissions = NSMenuItem(
-            title: "Permissions…", action: #selector(showSetupFromMenu), keyEquivalent: ""
-        )
-        permissions.target = self
-        // The menu turns off AppKit's automatic validation for the recents section,
-        // so enablement here has to be stated rather than assumed.
-        permissions.isEnabled = true
-        menu.addItem(permissions)
-
-        if AppIdentity.current.pastes && !AutoPaste.hasAccess {
-            let allow = NSMenuItem(title: "Allow Accessibility…", action: #selector(allowAccessibility), keyEquivalent: "")
-            allow.target = self
-            allow.isEnabled = true
-            menu.addItem(allow)
-        }
-
-        if let voiceSend {
-            let send = NSMenuItem(title: VoiceCopy.sendToggle, action: #selector(toggleVoiceSend), keyEquivalent: "")
-            send.target = self
-            send.isEnabled = true
-            send.state = voiceSend.isOn ? .on : .off
-            menu.addItem(send)
-        }
-
-        let revealLog = NSMenuItem(title: "Reveal Log", action: #selector(revealLog), keyEquivalent: "")
-        revealLog.target = self
-        revealLog.isEnabled = true
-        menu.addItem(revealLog)
-
-        menu.addItem(.separator())
-        menu.addItem(
-            NSMenuItem(title: "Quit \(AppIdentity.current.name)", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
-        )
+    @objc private func showSettings() {
+        seePermissions()
+        settingsController().show()
+        startStatusPolling()
     }
 
-    /// Rebuilt with the rest of the menu on every open, so a file dropped into
-    /// the folder in Finder is there the next time the menu opens. Groups are
-    /// the folder's subfolders, each under its own header.
-    private func backgroundMenuItem() -> NSMenuItem {
-        let store = Backgrounds.shared
-        let current = store.current
-        let parent = NSMenuItem(
-            title: "Background: \(current?.name ?? "None")", action: nil, keyEquivalent: ""
-        )
-        parent.isEnabled = true
-        let submenu = NSMenu()
-        submenu.autoenablesItems = false
-
-        if let fallback = store.bundledDefault {
-            submenu.addItem(backgroundItem(fallback, title: "\(fallback.name) (default)", current: current))
+    private func settingsController() -> SettingsController {
+        if let settings { return settings }
+        let settings = SettingsController(store: .shared, permissions: permissions)
+        settings.onPermission = { [weak self] in self?.performSetupAction($0, $1) }
+        settings.onAccessibility = { [weak self] in self?.allowAccessibility() }
+        settings.onLog = { [weak self] in self?.revealLog() }
+        settings.leavesAnotherOpen = { [weak self] in self?.setup?.isVisible == true }
+        settings.onClose = { [weak self] in
+            if self?.setup?.isVisible != true { self?.stopStatusPolling() }
+            note("settings closed")
         }
-        var group: String?
-        for item in store.saved() {
-            if item.group != group {
-                group = item.group
-                submenu.addItem(.separator())
-                submenu.addItem(.sectionHeader(title: item.group ?? ""))
-            }
-            submenu.addItem(backgroundItem(item, title: item.name, current: current))
-        }
-
-        submenu.addItem(.separator())
-        let add = NSMenuItem(title: "Add Background…", action: #selector(addBackground), keyEquivalent: "")
-        add.target = self
-        add.isEnabled = true
-        submenu.addItem(add)
-        let reveal = NSMenuItem(
-            title: "Show Backgrounds Folder", action: #selector(showBackgroundsFolder), keyEquivalent: ""
-        )
-        reveal.target = self
-        reveal.isEnabled = true
-        submenu.addItem(reveal)
-
-        parent.submenu = submenu
-        return parent
-    }
-
-    private func backgroundItem(_ background: Background, title: String, current: Background?) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: #selector(chooseBackground(_:)), keyEquivalent: "")
-        item.target = self
-        item.isEnabled = true
-        item.representedObject = background.id
-        item.state = background.id == current?.id ? .on : .off
-        item.image = Backgrounds.shared.thumbnail(for: background)
-        // Built with the macOS 27 SDK, menus there hide pictures unless told otherwise. Older SDKs lack the property.
-        #if compiler(>=6.4)
-        if #available(macOS 27.0, *) { item.preferredImageVisibility = .visible }
-        #endif
-        item.toolTip = background.url.path
-        return item
-    }
-
-    @objc private func chooseBackground(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String,
-              let chosen = Backgrounds.shared.resolve(id)
-        else { return }
-        Backgrounds.shared.select(chosen)
-    }
-
-    @objc private func addBackground() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.prompt = "Add"
-        panel.message = "Choose images to keep as backgrounds. They are copied into the backgrounds folder."
-        NSApp.activate()
-        guard panel.runModal() == .OK else { return }
-        let added = Backgrounds.shared.importFiles(panel.urls)
-        if added.count == 1 { Backgrounds.shared.select(added[0]) }
-        Backgrounds.shared.warmThumbnails()
+        self.settings = settings
+        return settings
     }
 
     private func startRemoteVoice(session: SessionController) {
@@ -661,26 +509,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleVoiceSend() {
-        voiceSend?.toggle()
-    }
-
-    @objc private func revealLog() {
-        Log.write("app", "log revealed from the menu")
+    private func revealLog() {
+        Log.write("app", "log revealed from settings")
         Log.flush()
         NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL])
-    }
-
-    @objc private func showBackgroundsFolder() {
-        let folder = Backgrounds.shared.folder
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(folder)
     }
 
     /// Auto-paste needs it, and so does bringing one exact window forward. The first time
     /// this is macOS's own prompt, which also lists the app in Settings; after that the
     /// prompt won't come again, so it is the Settings pane itself.
-    @objc private func allowAccessibility() {
+    private func allowAccessibility() {
         if AutoPaste.asked {
             Log.write("app", "Allow Accessibility: opening \(AutoPaste.settingsURL.absoluteString)")
             NSWorkspace.shared.open(AutoPaste.settingsURL)
@@ -689,53 +527,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AutoPaste.markAsked()
             AutoPaste.askForAccess()
         }
-    }
-
-    /// Summoned on demand, so the window is reachable when everything is already
-    /// granted — the launch gate deliberately won't show it then.
-    @objc private func showSetupFromMenu() {
-        showSetup()
-    }
-
-    private func recentItem(for entry: RecentRecordings.Entry) -> NSMenuItem {
-        let found = RecentRecordings.find(entry)
-        let url = found?.url ?? entry.url
-        let exists = found != nil
-        let name = RecentRecordings.displayName(for: url)
-        // A recording that has been thrown away stays listed but greyed
-        // and labelled — silently dropping it would leave the user wondering
-        // whether the app forgot, and firing a reveal at a dead path would beep
-        // for no reason they can see.
-        let item = NSMenuItem(
-            title: exists ? name : "\(name) — missing",
-            action: #selector(revealRecent(_:)),
-            keyEquivalent: ""
-        )
-        item.target = self
-        item.representedObject = url
-        item.isEnabled = exists
-        item.indentationLevel = 1
-        item.toolTip = url.path
-        return item
-    }
-
-    @objc private func recordFromMenu() {
-        session?.toggle()
-    }
-
-    @objc private func recordScreenFromMenu() {
-        session?.pickScreen()
-    }
-
-    /// The same reveal the saved pill performs — Finder, with the file selected.
-    @objc private func revealRecent(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
-        revealInFinder(url)
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === statusItem?.menu else { return }
-        rebuildMenu(menu)
     }
 
     // MARK: - End-to-end harness
@@ -887,16 +678,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `performClick` is scheduled off-main — including the exit, since
     /// `NSApp.terminate` would sit in a queue the tracking loop never drains.
     private func runDebugMenu() {
-        installStatusItem()
-        if let menu = statusItem?.menu {
-            rebuildMenu(menu)
-            note("menu items:")
-            Self.dump(menu, depth: 1)
-        }
+        statusIcon.install()
+        note("menu items:")
+        for item in statusIcon.menu().items { note("  \(Self.describe(item))") }
         armMenuCapture()
         DispatchQueue.main.async { [self] in
             note("opening the status menu — Ctrl-C or `pkill -f Windowclip` to dismiss")
-            statusItem?.button?.performClick(nil)
+            statusIcon.openMenu()
         }
     }
 
@@ -954,27 +742,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reportCapture(path, describedAs: "window \(id)")
     }
 
-    // indent/image/state are reported because they are what decides an item's
-    // left inset, and a row sitting at a different inset from its neighbours
-    // reads as a layout accident rather than a group.
-    private static func dump(_ menu: NSMenu, depth: Int) {
-        let pad = String(repeating: "  ", count: depth)
-        for item in menu.items {
-            if item.isSeparatorItem { note("\(pad)---"); continue }
-            note("\(pad)\(item.isEnabled ? "•" : "×") \(item.title)"
-                + " [indent=\(item.indentationLevel)"
-                + " image=\(item.image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "none")"
-                + " state=\(item.state.rawValue)"
-                + " header=\(item.isSectionHeader)"
-                + " key=\(item.keyEquivalent.isEmpty ? "-" : item.keyEquivalent)]")
-            if let submenu = item.submenu { dump(submenu, depth: depth + 1) }
-        }
-    }
-
-    /// Submenu items first, so a needle like "1B" reaches a background rather
-    /// than the parent whose title names the current one.
-    private static func flatten(_ menu: NSMenu) -> [NSMenuItem] {
-        menu.items.flatMap { item in (item.submenu.map(flatten) ?? []) + [item] }
+    private static func describe(_ item: NSMenuItem) -> String {
+        item.isSeparatorItem ? "---"
+            : "\(item.title) [state=\(item.state.rawValue) key=\(item.keyEquivalent.isEmpty ? "-" : item.keyEquivalent)]"
     }
 
     /// Fire the status-menu item whose title contains `needle` — the real NSMenuItem,
@@ -982,20 +752,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// when it is clicked, and clicking one for real needs the Accessibility grant,
     /// which only auto-paste asks for.
     private func runDebugFireMenu(_ needle: String) {
-        installStatusItem()
-        guard let menu = statusItem?.menu else { exit(70) }
-        rebuildMenu(menu)
-        guard let item = Self.flatten(menu).first(where: {
-            $0.title.localizedCaseInsensitiveContains(needle)
-        }) else {
-            let titles = Self.flatten(menu).map(\.title).filter { !$0.isEmpty }
+        let items = statusIcon.menu().items
+        guard let item = items.first(where: { $0.title.localizedCaseInsensitiveContains(needle) }) else {
             FileHandle.standardError.write(Data(
-                "windowclip: no menu item matching \"\(needle)\" among \(titles)\n".utf8
+                "windowclip: no menu item matching \"\(needle)\" among \(items.map(\.title).filter { !$0.isEmpty })\n".utf8
             ))
             exit(2)
         }
-        note("menu item: \"\(item.title)\" enabled=\(item.isEnabled)")
-        guard item.isEnabled, let action = item.action, let target = item.target else {
+        note("menu item: \"\(item.title)\"")
+        guard let action = item.action, let target = item.target else {
             note("nothing wired to it — a click here does nothing")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
             return
@@ -1003,33 +768,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = target.perform(action, with: item)
         // The action may well have put a window up; capture whatever it produced.
         DispatchQueue.main.async { [self] in
-            note("window id: \(setup?.windowID.map(String.init) ?? "<none>")")
-            armCapture { self.setup?.captureRegion }
+            armCapture { self.settings?.captureRegion }
         }
-    }
-
-    /// Click the Nth recent item the way AppKit would: a disabled item is
-    /// reported and left alone, exactly as a real click on a greyed row does
-    /// nothing. Everything else goes through the item's own target/action.
-    private func runDebugRevealRecent(_ index: Int) {
-        installStatusItem()
-        guard let menu = statusItem?.menu else { exit(70) }
-        rebuildMenu(menu)
-        let recents = menu.items.filter { $0.representedObject is URL }
-        guard let item = recents[safe: index] else {
-            FileHandle.standardError.write(Data(
-                "windowclip: no recent item at index \(index) (have \(recents.count))\n".utf8
-            ))
-            exit(2)
-        }
-        note("recent[\(index)]: \"\(item.title)\" enabled=\(item.isEnabled)")
-        note("path: \((item.representedObject as? URL)?.path ?? "<none>")")
-        if item.isEnabled, let action = item.action, let target = item.target {
-            _ = target.perform(action, with: item)
-        } else {
-            note("item is disabled — a click on it does nothing, by design")
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { NSApp.terminate(nil) }
     }
 
     // MARK: - Permissions
@@ -1038,15 +778,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// action and on a poll, because a grant can arrive from System Settings — a
     /// different app entirely — and nothing notifies us when it does.
     private func refreshSetupStatuses() {
-        guard let setup else { return }
         let screen = Permissions.screenRecording
         let mic = Permissions.microphone
-        guard screen != setup.model.screenRecording || mic != setup.model.microphone else { return }
-        note("status change: screen \(setup.model.screenRecording.rawValue)→\(screen.rawValue), "
-            + "mic \(setup.model.microphone.rawValue)→\(mic.rawValue)")
-        setup.model.screenRecording = screen
-        setup.model.microphone = mic
-        setup.refresh()
+        if accessibility != permissions.accessibility { permissions.accessibility = accessibility }
+        guard screen != permissions.screenRecording || mic != permissions.microphone else { return }
+        note("status change: screen \(permissions.screenRecording.rawValue)→\(screen.rawValue), "
+            + "mic \(permissions.microphone.rawValue)→\(mic.rawValue)")
+        permissions.screenRecording = screen
+        permissions.microphone = mic
+        if setup?.isVisible == true { setup?.refresh() }
+    }
+
+    private func seePermissions() {
+        permissions.screenRecording = Permissions.screenRecording
+        permissions.microphone = Permissions.microphone
+        permissions.accessibility = accessibility
+    }
+
+    /// Asked once, macOS won't ask again. Nil on a copy that doesn't paste.
+    private var accessibility: PermissionStatus? {
+        guard AppIdentity.current.pastes else { return nil }
+        return AutoPaste.hasAccess ? .granted : AutoPaste.asked ? .denied : .needed
     }
 
     /// The user visits System Settings and comes back; the window has to be right
@@ -1056,7 +808,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startStatusPolling() {
         guard statusPoll == nil else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshSetupStatuses() }
+            MainActor.assumeIsolated {
+                self?.refreshSetupStatuses()
+                // A background added in Finder, or another copy's choice.
+                self?.settings?.backgrounds.reload()
+            }
         }
         // Common-mode: without it the timer stalls for the whole time a menu or a
         // window drag is running its own tracking loop.
@@ -1078,12 +834,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// into `Permissions` rather than painted onto the model.
     private func setupController() -> SetupController {
         if let setup { return setup }
-        let setup = SetupController()
+        let setup = SetupController(model: permissions)
         setup.onAction = { [weak self] kind, status in
             note("action: \(kind.rawValue) (\(status.rawValue))")
             self?.performSetupAction(kind, status)
         }
         setup.onClose = { [weak self] in self?.setupDidClose() }
+        setup.leavesAnotherOpen = { [weak self] in self?.settings?.isVisible == true }
         self.setup = setup
         return setup
     }
@@ -1092,11 +849,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// tracking it from then on.
     private func showSetup() {
         let setup = setupController()
-        // The window can be summoned again from the status menu after being
+        // The window can be summoned again by a click on the icon after being
         // dismissed, so the once-only latch resets on the way in.
         setupDismissed = false
-        setup.model.screenRecording = Permissions.screenRecording
-        setup.model.microphone = Permissions.microphone
+        seePermissions()
         setup.show()
         startStatusPolling()
         // Checked HERE because this is the only moment it could plausibly break: this
@@ -1133,7 +889,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupDidClose() {
         guard !setupDismissed else { return }
         setupDismissed = true
-        stopStatusPolling()
+        if settings?.isVisible != true { stopStatusPolling() }
         note("setup dismissed")
         // A debug run exists to show one surface, so dismissing it ends the run. In
         // normal operation the app simply goes back to being invisible.
@@ -1294,6 +1050,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
+        if let pane = SettingsController.Pane(rawValue: surface) {
+            let settings = settingsController()
+            settings.prepare(pane)
+            showSettings()
+            armCapture { settings.captureRegion }
+            return
+        }
+
         if surface == "picker" {
             let picker = PickerController()
             self.picker = picker
@@ -1339,7 +1103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.show(.saved(url: Self.newestRecording(), duration: 42))
         default:
             FileHandle.standardError.write(Data(
-                "windowclip: unknown --debug-show \(surface). Try: menu, picker, setup, gate, pill-countdown, pill-recording, pill-saved\n".utf8
+                "windowclip: unknown --debug-show \(surface). Try: menu, picker, backgrounds, status, setup, gate, pill-countdown, pill-recording, pill-saved\n".utf8
             ))
             exit(64)
         }

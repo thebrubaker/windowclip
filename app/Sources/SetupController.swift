@@ -23,7 +23,9 @@ final class SetupController: NSObject, NSWindowDelegate {
     private var hosting: NSHostingView<SetupView>?
     private var keyMonitor: Any?
 
-    let model = SetupModel()
+    let model: SetupModel
+
+    init(model: SetupModel? = nil) { self.model = model ?? SetupModel() }
 
     /// A row's button was hit. The controller stays dumb about what each action
     /// *does* — requesting, relaunching and deep-linking are the app's business,
@@ -31,6 +33,8 @@ final class SetupController: NSObject, NSWindowDelegate {
     var onAction: (PermissionKind, PermissionStatus) -> Void = { _, _ in }
     /// The user dismissed the window (Done, the close button, or Esc).
     var onClose: () -> Void = {}
+    /// The settings window is up, and hiding the app would take it along.
+    var leavesAnotherOpen: () -> Bool = { false }
 
     var isVisible: Bool { window?.isVisible ?? false }
 
@@ -74,6 +78,7 @@ final class SetupController: NSObject, NSWindowDelegate {
     func close() {
         removeKeyMonitor()
         window?.orderOut(nil)
+        guard !leavesAnotherOpen() else { return }
         // Hand focus back to whatever the user was actually using.
         PillPanel.hideAppKeepingLiveTake()
     }

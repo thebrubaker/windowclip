@@ -7,7 +7,10 @@ struct CapturableWindow: Equatable { let id: CGWindowID; let app: String }
     var onPick: (CaptureTarget) -> Void = { _ in }
     var onCancel: () -> Void = {}
     static var shows = 0
-    func show(selectingScreens: Bool = false) { Self.shows += 1 }
+    static var icon: CGRect?
+    func show() { Self.shows += 1 }
+    func show(selectingScreens: Bool) { Self.shows += 1 }
+    func show(icon: CGRect?) { Self.shows += 1; Self.icon = icon }
     func selectScreens() {}
     func close(cancelled: Bool) {}
 }

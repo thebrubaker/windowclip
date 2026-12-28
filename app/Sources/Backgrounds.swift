@@ -9,6 +9,7 @@
 // the listing rules below have a twin there.
 
 import AppKit
+import Combine
 import ImageIO
 
 struct Background: Equatable {
@@ -20,6 +21,16 @@ struct Background: Equatable {
 
     static let defaultID = "default"
     var isDefault: Bool { id == Self.defaultID }
+
+    /// What people read. Requests and the CLI go by `name` and `id`.
+    var displayName: String { Self.displayName(for: name) }
+
+    /// "2C-low-tide" reads "Low tide".
+    static func displayName(for name: String) -> String {
+        let words = name.replacingOccurrences(of: #"^\d+[A-Z]-"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "-", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
 }
 
 @MainActor
@@ -29,12 +40,17 @@ final class Backgrounds {
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "tif", "tiff", "webp"]
 
     let folder: URL
+    /// Sent after another background is chosen, or some are added.
+    let changes = PassthroughSubject<Void, Never>()
+    /// Sent as each background's pictures are made.
+    let made = PassthroughSubject<(url: URL, pictures: BackgroundPictures), Never>()
     private let selectionURL: URL
-    private let thumbnails = ThumbnailCache()
+    private let cache = PictureCache()
 
     init(root: URL = AppSupport.directory) {
         folder = root.appendingPathComponent("Backgrounds", isDirectory: true)
         selectionURL = root.appendingPathComponent("background.json")
+        cache.onPictures = { [made] in made.send((url: $0, pictures: $1)) }
     }
 
     var bundledDefault: Background? {
@@ -105,6 +121,7 @@ final class Backgrounds {
         } catch {
             note("could not save the background choice: \(error.localizedDescription)")
         }
+        changes.send()
     }
 
     private var selectedID: String? {
@@ -133,11 +150,22 @@ final class Backgrounds {
 
     // MARK: - Adding
 
-    /// Copies each image into the folder, byte for byte. Anything that doesn't
-    /// decode as an image is skipped, so the recorder can never be handed a file
-    /// it would silently replace with its fallback gradient.
-    func importFiles(_ urls: [URL]) -> [Background] {
+    /// The subfolders, in the order `saved()` lists them, empty ones too.
+    var groups: [String] {
+        let top = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        )) ?? []
+        return top.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .map(\.lastPathComponent)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Copies each image into the folder, or one of its groups, byte for byte. Anything
+    /// that doesn't decode as an image is skipped, so the recorder can never be handed a
+    /// file it would silently replace with its fallback gradient.
+    func importFiles(_ urls: [URL], into group: String? = nil) -> [Background] {
         let fm = FileManager.default
+        let folder = group.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         var added: [Background] = []
         for source in urls {
@@ -148,18 +176,25 @@ final class Backgrounds {
                 note("not an image, skipped: \(source.path)")
                 continue
             }
-            let destination = uniqueDestination(for: source)
+            let destination = uniqueDestination(for: source, in: folder)
             do {
                 try fm.copyItem(at: source, to: destination)
-                if let item = background(at: destination, group: nil) { added.append(item) }
+                if let item = background(at: destination, group: group) { added.append(item) }
             } catch {
                 note("could not add \(source.lastPathComponent): \(error.localizedDescription)")
             }
         }
+        if !added.isEmpty { changes.send() }
         return added
     }
 
-    private func uniqueDestination(for source: URL) -> URL {
+    /// One on its own is what someone came to use, so it is chosen.
+    func add(_ urls: [URL], into group: String?) {
+        let added = importFiles(urls, into: group)
+        if added.count == 1 { select(added[0]) }
+    }
+
+    private func uniqueDestination(for source: URL, in folder: URL) -> URL {
         let base = source.deletingPathExtension().lastPathComponent
         let ext = source.pathExtension
         var candidate = folder.appendingPathComponent(source.lastPathComponent)
@@ -171,30 +206,14 @@ final class Backgrounds {
         return candidate
     }
 
-    // MARK: - Thumbnails
-
-    /// The menu's. Never decodes on the caller's thread: a 17 MB PNG takes ~200 ms. Missing
-    /// thumbnails come back as a swatch and are made in the background.
-    func thumbnail(for background: Background) -> NSImage {
-        thumbnails.image(for: background.url)
-    }
+    // MARK: - Pictures
 
     /// The bundled one first, then the saved ones.
     var all: [Background] { [bundledDefault].compactMap { $0 } + saved() }
 
-    /// For the picker's bar, or nil until they are made. `onPictures` follows.
+    /// Nil until they are made, on another thread: a 17 MB PNG takes ~200 ms. `made` says when.
     func pictures(for background: Background) -> BackgroundPictures? {
-        thumbnails.pictures(for: background.url)
-    }
-
-    /// Called as each background's pictures are made.
-    var onPictures: (URL, BackgroundPictures) -> Void {
-        get { thumbnails.onPictures }
-        set { thumbnails.onPictures = newValue }
-    }
-
-    func warmThumbnails() {
-        for item in all { _ = thumbnails.pictures(for: item.url) }
+        cache.pictures(for: background.url)
     }
 
     func payload() -> [String: Any] {
@@ -214,16 +233,15 @@ final class Backgrounds {
 /// A background at the sizes the app draws it, each at 2x and cropped from the middle, as
 /// the recorder crops it.
 struct BackgroundPictures {
-    /// The menu's, with round corners.
-    let menu: NSImage
+    /// For the bar.
     let small: CGImage
+    /// For the picture over the bar, and the settings window.
     let large: CGImage
 
-    static let menuSize = CGSize(width: 48, height: 27)
     static let smallSize = PickerBar.tileSize
     static let largeSize = CGSize(width: PickerLarger.box.width, height: PickerLarger.box.width * 9 / 16)
 
-    /// One decode makes all three. A 17 MB PNG takes ~200 ms.
+    /// One decode makes both.
     init?(of url: URL) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -232,18 +250,16 @@ struct BackgroundPictures {
                   kCGImageSourceThumbnailMaxPixelSize: Int(Self.largeSize.width * 4),
               ] as CFDictionary),
               let large = decoded.filling(Self.largeSize),
-              let small = decoded.filling(Self.smallSize),
-              let menu = large.filling(Self.menuSize, corner: 3)
+              let small = decoded.filling(Self.smallSize)
         else { return nil }
         self.large = large
         self.small = small
-        self.menu = NSImage(cgImage: menu, size: Self.menuSize)
     }
 }
 
 extension CGImage {
     /// Scaled to cover a size in points, at 2x, and cropped to it from the middle.
-    func filling(_ size: CGSize, corner: CGFloat = 0) -> CGImage? {
+    func filling(_ size: CGSize) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: (size.width * 2).rounded(), height: (size.height * 2).rounded())
         guard let context = CGContext(
             data: nil, width: Int(bounds.width), height: Int(bounds.height), bitsPerComponent: 8, bytesPerRow: 0,
@@ -251,10 +267,6 @@ extension CGImage {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.interpolationQuality = .high
-        if corner > 0 {
-            context.addPath(CGPath(roundedRect: bounds, cornerWidth: corner * 2, cornerHeight: corner * 2, transform: nil))
-            context.clip()
-        }
         let k = max(bounds.width / CGFloat(width), bounds.height / CGFloat(height))
         let w = CGFloat(width) * k, h = CGFloat(height) * k
         context.draw(self, in: CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h))
@@ -263,7 +275,7 @@ extension CGImage {
 }
 
 @MainActor
-final class ThumbnailCache {
+final class PictureCache {
     private struct Key: Hashable {
         let path: String
         let modified: Date?
@@ -273,9 +285,7 @@ final class ThumbnailCache {
     var onPictures: (URL, BackgroundPictures) -> Void = { _, _ in }
     private var made: [Key: BackgroundPictures] = [:]
     private var inFlight: Set<Key> = []
-    private let queue = DispatchQueue(label: "backgrounds.thumbnails", qos: .utility)
-
-    func image(for url: URL) -> NSImage { pictures(for: url)?.menu ?? Self.swatch }
+    private let queue = DispatchQueue(label: "backgrounds.pictures", qos: .utility)
 
     func pictures(for url: URL) -> BackgroundPictures? {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -297,12 +307,4 @@ final class ThumbnailCache {
         }
         return nil
     }
-
-    private static let swatch: NSImage = {
-        NSImage(size: BackgroundPictures.menuSize, flipped: false) { rect in
-            NSColor.quaternaryLabelColor.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
-            return true
-        }
-    }()
 }

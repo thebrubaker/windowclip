@@ -175,20 +175,6 @@ func pointingCases() {
     p.see(Desktop(windows: [Fake.editor, moved], screens: Fake.desktop.screens))
     check("a window that moves is lit where it is now", p.lit == .window(moved))
 
-    // Record Entire Screen….
-    p = Pointing(desktop: Fake.desktop, pointer: Fake.onStack, screensOnly: true)
-    expect("choosing a screen, a window under the pointer is left alone", p, "Main Display")
-    p.move(to: Fake.onNotes)
-    expect("and the display under the pointer lights up", p, "Side Display")
-    p = at(Fake.onStack)
-    p.toggleSpread()
-    p.onlyScreens()
-    expect("switching to screens puts spread windows back", p, "Main Display")
-    p.toggleSpread()
-    check("spreading the windows there is choosing one after all", p.spread?.seats.count == 5)
-    p.toggleSpread()
-    expect("so they light up again once put back", p, "main.swift")
-
     let shifted = Desktop.Screen(display: Fake.side.display, frame: Fake.side.frame.offsetBy(dx: 0, dy: 40), visible: Fake.side.visible, scale: 1)
     check("a display moved or unplugged is noticed",
           !Desktop(windows: [], screens: [Fake.main]).hasSameScreens(as: Fake.desktop)

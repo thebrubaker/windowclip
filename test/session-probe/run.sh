@@ -24,6 +24,11 @@ if [[ -f "$SRC/StateFile.swift" ]]; then
 else
   STATE_CASE=("$HERE/a/state-case-none.swift")
 fi
+if grep -q 'func backgroundsChanged' "$SRC/SessionController.swift"; then
+  STATE_CASE+=("$HERE/a/icon-case.swift")
+else
+  STATE_CASE+=("$HERE/a/icon-case-none.swift")
+fi
 if [[ -f "$SRC/DevCommands.swift" ]]; then
   DEV_CASE=("$HERE/a/dev-case.swift" "$SRC/DevCommands.swift" "$SRC/ControlServer.swift")
 else

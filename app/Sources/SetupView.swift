@@ -1,10 +1,8 @@
 // SetupView — the first-run permissions gate.
 //
-// Windowclip is LSUIElement: it has no window at all in normal operation. This
-// is the ONE exception, and it exists because a user without Screen Recording or
-// Microphone grants gets silent degradation with nothing to read. It appears only
-// when something is missing (or on demand from the status menu), states what is
-// missing, and offers the one correct action for that state.
+// A user without Screen Recording or Microphone grants would get silent degradation
+// with nothing to read. This appears only when something is missing, says what, and
+// offers the one correct action for that state. Settings › Status has the same rows.
 //
 // A real NSVisualEffectView under Theme.panelTint, white on dark, and the shared
 // KbdChip for keystrokes.
@@ -142,6 +140,8 @@ enum PermissionKind: String, CaseIterable {
 final class SetupModel: ObservableObject {
     @Published var screenRecording: PermissionStatus = .needed
     @Published var microphone: PermissionStatus = .needed
+    /// Nil on a copy that has no use for it. Only the Status pane shows it.
+    @Published var accessibility: PermissionStatus?
 
     func status(of kind: PermissionKind) -> PermissionStatus {
         switch kind {
@@ -225,19 +225,17 @@ struct SetupView: View {
                     Rectangle().fill(Theme.panelRule).frame(height: 1)
                 }
                 PermissionRowView(
-                    kind: kind,
+                    title: kind.title,
+                    symbol: kind.symbol,
+                    guidance: kind.guidance(for: model.status(of: kind)),
                     status: model.status(of: kind),
+                    actionTitle: kind.actionTitle(for: model.status(of: kind)),
                     isPrimary: kind == primaryKind,
                     onAction: { onAction(kind, model.status(of: kind)) }
                 )
             }
         }
-        .background(Color.white.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .modifier(PermissionCard())
         .padding(.horizontal, Theme.setupHPadding)
     }
 
@@ -350,24 +348,41 @@ struct SetupView: View {
 
 // MARK: - Row
 
-private struct PermissionRowView: View {
-    let kind: PermissionKind
+struct PermissionCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+            )
+    }
+}
+
+struct PermissionRowView: View {
+    let title: String
+    let symbol: String
+    var guidance: String?
     let status: PermissionStatus
+    let actionTitle: String?
     /// This is the row to deal with next — see `SetupView.primaryKind`.
-    let isPrimary: Bool
+    var isPrimary = false
     let onAction: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 11) {
             icon
             VStack(alignment: .leading, spacing: 2) {
-                Text(kind.title)
+                Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.88))
-                Text(kind.guidance(for: status))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(guidanceColor)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let guidance {
+                    Text(guidance)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(guidanceColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 10)
             action
@@ -381,7 +396,7 @@ private struct PermissionRowView: View {
             .fill(Color.white.opacity(0.07))
             .frame(width: Theme.setupIconTile, height: Theme.setupIconTile)
             .overlay(
-                Image(systemName: kind.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(Color.white.opacity(0.75))
             )
@@ -404,14 +419,14 @@ private struct PermissionRowView: View {
             // Exactly one prominent button per window, on the row the user should
             // handle first. The others are still actionable — just not the answer
             // to "what do I do now?", and not what Return should press.
-            if let title = kind.actionTitle(for: status) {
+            if let actionTitle {
                 Group {
                     if isPrimary {
-                        Button(title, action: onAction)
+                        Button(actionTitle, action: onAction)
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.defaultAction)
                     } else {
-                        Button(title, action: onAction)
+                        Button(actionTitle, action: onAction)
                             .buttonStyle(.bordered)
                     }
                 }

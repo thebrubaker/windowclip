@@ -18,9 +18,14 @@ final class PillPanel: NSPanel {
 
     /// `NSApp.hide` gives focus back but takes every window with it. A live take's
     /// pill stays; anything else hides as it always has.
-    static func hideAppKeepingLiveTake() {
-        guard let pill = NSApp.windows.lazy.compactMap({ $0 as? PillPanel }).first(where: \.showsLiveTake) else {
-            return NSApp.hide(nil)
+    static func hideAppKeepingLiveTake(leavingItHidden: Bool = true) {
+        let pills = NSApp.windows.compactMap { $0 as? PillPanel }
+        guard let pill = pills.first(where: \.showsLiveTake) else {
+            guard !leavingItHidden else { return NSApp.hide(nil) }
+            // Or it would come back with the app.
+            for pill in pills { pill.orderOut(nil) }
+            NSApp.hide(nil)
+            return NSApp.unhideWithoutActivation()
         }
         pill.canHide = false
         NSApp.hide(nil)

@@ -9,9 +9,6 @@ import AppKit
     s.toggle()
     check("no permission: the hotkey starts no choosing", s.phase == .idle && PickerController.shows == before && asked == 1,
           "phase=\(s.phase) shows=\(PickerController.shows - before) asked=\(asked)")
-    s.pickScreen()
-    check("no permission: nor does Record Entire Screen", s.phase == .idle && PickerController.shows == before && asked == 2,
-          "phase=\(s.phase) shows=\(PickerController.shows - before) asked=\(asked)")
     s.canRecordScreen = { true }
     s.toggle()
     check("with it, the hotkey starts choosing", s.phase == .picking && PickerController.shows == before + 1,

@@ -35,6 +35,8 @@ import Foundation
     frontCases(s, w, scratch: scratch)
     devCommandCases(s, w)
     stateFileCases(s, w, scratch: scratch)
+    iconCases(s, w)
+    backgroundChangeCases(s, scratch: scratch)
     quickCases(s, pill, w, scratch: scratch)
     homeCases(s, pill: pill, scratch: scratch)
     pasteCases(s, pill, w, scratch: scratch)

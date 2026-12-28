@@ -5,6 +5,7 @@
 // every picture is made on one too. Pictures are kept until their file changes.
 
 import AVFoundation
+import Combine
 
 @MainActor
 final class BarShelf {
@@ -18,6 +19,7 @@ final class BarShelf {
 
     private let backgrounds: Backgrounds
     private let recents: RecentRecordings
+    private var following: Set<AnyCancellable> = []
     private var looks = 0
     /// The last recording with its pictures, and the file they were made from.
     private var pictured: (stamp: RecentRecordings.Stamp, recording: BarContents.Recording)?
@@ -26,7 +28,8 @@ final class BarShelf {
     init(backgrounds: Backgrounds, recents: RecentRecordings) {
         self.backgrounds = backgrounds
         self.recents = recents
-        backgrounds.onPictures = { [weak self] in self?.fill($0, with: $1) }
+        backgrounds.made.sink { [weak self] in self?.fill($0.url, with: $0.pictures) }.store(in: &following)
+        backgrounds.changes.sink { [weak self] in self?.contents.selected = self?.backgrounds.current?.id }.store(in: &following)
         recents.onRecord = { [weak self] in self?.refresh() }
     }
 
@@ -39,11 +42,10 @@ final class BarShelf {
         findRecording()
     }
 
-    /// The same choice the menu makes and the CLI reads.
+    /// The same choice the settings window makes and the CLI reads.
     func choose(_ id: String) {
         guard let chosen = backgrounds.resolve(id) else { return }
         backgrounds.select(chosen)
-        contents.selected = backgrounds.current?.id
     }
 
     private func fill(_ url: URL, with pictures: BackgroundPictures) {

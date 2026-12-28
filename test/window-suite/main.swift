@@ -53,9 +53,18 @@ let two: @convention(block) (NSWindow, Any?) -> Void = { _, _ in }
 let activateIgnoring: @convention(block) (NSApplication, Bool) -> Void = { _, _ in calls.append("activate") }
 let activate: @convention(block) (NSApplication) -> Void = { _ in calls.append("activate") }
 let hide: @convention(block) (NSApplication, Any?) -> Void = { _, _ in
-    MainActor.assumeIsolated { calls.append("hide(pill \(pillPanel()?.canHide == false ? "stays" : "goes"))") }
+    MainActor.assumeIsolated {
+        let stays = NSApp.windows.contains { $0 is PillPanel && !$0.canHide }
+        calls.append("hide(pill \(stays ? "stays" : "goes"))")
+    }
 }
 let unhide: @convention(block) (NSApplication) -> Void = { _ in calls.append("unhide") }
+let reallyOrderOut = unsafeBitCast(class_getMethodImplementation(NSWindow.self, #selector(NSWindow.orderOut(_:))),
+                                   to: (@convention(c) (NSWindow, Selector, Any?) -> Void).self)
+let orderOut: @convention(block) (NSWindow, Any?) -> Void = { window, sender in
+    if window is PillPanel { calls.append("pill out") }
+    reallyOrderOut(window, #selector(NSWindow.orderOut(_:)), sender)
+}
 
 /// Counts the setup windows freed.
 final class Tracker { deinit { freed += 1 } }
@@ -68,6 +77,7 @@ app.setActivationPolicy(.prohibited)
 replace(NSWindow.self, #selector(NSWindow.orderFrontRegardless), one)
 replace(NSWindow.self, #selector(NSWindow.makeKeyAndOrderFront(_:)), two)
 replace(NSWindow.self, #selector(NSWindow.orderFront(_:)), two)
+replace(NSWindow.self, #selector(NSWindow.orderOut(_:)), orderOut)
 replace(NSWindow.self, #selector(NSWindow.makeKey), makeKey)
 replace(NSWindow.self, #selector(getter: NSWindow.isKeyWindow), isKey)
 replace(NSApplication.self, #selector(NSApplication.activate(ignoringOtherApps:)), activateIgnoring)
@@ -83,21 +93,25 @@ replace(NSApplication.self, #selector(NSApplication.unhideWithoutActivation), un
     return calls
 }
 
+/// Each state a pill can show, and whether it is a live take's.
+var pillStates: [(name: String, state: PillState, isLive: Bool)] = []
+
 @MainActor func pillCases() {
     let url = URL(fileURLWithPath: "/tmp/take.mp4")
     let stays = ["hide(pill stays)", "unhide"], goes = ["hide(pill goes)"]
+    pillStates = [
+        ("starting", .starting, true),
+        ("countdown", .countdown(remaining: 3, appName: "App"), true),
+        ("recording", .recording(elapsed: 5), true),
+        ("saved", .saved(url: url, duration: 5), false),
+        ("transcribing", .finishing(url: url, duration: 5, status: "Transcribing…", done: false), false),
+        ("no mic", .noMic(wanted: ["Mic"]), false),
+    ]
     check("no pill yet: closing setup hides the app", closingSetup(nil) == goes, "\(calls)")
 
     let pill = PillController()
-    let states: [(String, PillState, [String])] = [
-        ("starting", .starting, stays),
-        ("countdown", .countdown(remaining: 3, appName: "App"), stays),
-        ("recording", .recording(elapsed: 5), stays),
-        ("saved", .saved(url: url, duration: 5), goes),
-        ("transcribing", .finishing(url: url, duration: 5, status: "Transcribing…", done: false), goes),
-        ("no mic", .noMic(wanted: ["Mic"]), goes),
-    ]
-    for (name, state, want) in states {
+    for (name, state, isLive) in pillStates {
+        let want = isLive ? stays : goes
         for (how, set) in [("shown", pill.show), ("updated to", pill.update)] as [(String, (PillState) -> Void)] {
             set(state)
             let got = closingSetup(pill)
@@ -140,6 +154,8 @@ MainActor.assumeIsolated {
     pillCases()
     redButton()
     pointingCases()
+    iconCases()
+    settingsCases()
     pickerCases()
     barCases()
     frontCases()

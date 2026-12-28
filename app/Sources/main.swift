@@ -20,7 +20,7 @@ func usage() -> Never {
       Windowclip [--debug-show <surface>] [--debug-midline] [--debug-freeze]
 
     Debug flags (summon a surface deterministically, no hotkey / no recording):
-      --debug-show <surface>     menu | picker | setup | gate |
+      --debug-show <surface>     menu | picker | backgrounds | status | setup | gate |
                                  pill-countdown | pill-recording | pill-saved
                                  gate = run the launch decision and show whatever
                                  it decides to (nothing, if all grants are in)
@@ -45,8 +45,7 @@ func usage() -> Never {
       --debug-freeze             hold animations at their resting phase
       --debug-hover              force the saved filename's hover affordance on
       --debug-reveal             reveal the newest recording in Finder, then quit
-      --debug-reveal-recent <n>  fire the status menu's Nth recent item, then quit
-      --debug-fire-menu <text>   fire the status menu item whose title contains
+      --debug-fire-menu <text>   fire the menu item whose title contains
                                  <text> — real item, real target/action — then quit
       --debug-agent              dress the surface as an agent session (ring + attribution)
       --debug-label <name>       who the attribution credits (default Claude)
@@ -154,13 +153,6 @@ while i < argv.count {
         options.debugHover = true
     case "--debug-reveal":
         options.debugReveal = true
-    case "--debug-reveal-recent":
-        i += 1
-        guard let index = Int(argv[safe: i] ?? "") else {
-            FileHandle.standardError.write(Data("--debug-reveal-recent needs an index\n".utf8))
-            exit(64)
-        }
-        options.debugRevealRecent = index
     case "--debug-agent":
         options.debugAgent = true
     case "--debug-label":

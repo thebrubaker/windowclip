@@ -78,6 +78,7 @@ final class PickerController {
     private var overlays: [Overlay] = []
     private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
     private var pressedOn: PickerBar.Part?
+    private var pressedOnIcon = false
     /// Where a press that could still become a drag began.
     private var pressedAt: CGPoint?
     private var dragged: RecordingDrag?
@@ -124,11 +125,12 @@ final class PickerController {
 
     // MARK: - Opening and closing
 
-    func show(selectingScreens: Bool = false) {
+    /// `icon` is the menu bar icon, when a click on it opened this.
+    func show(icon: CGRect? = nil) {
         guard !isVisible else { return }
         opened = look()
         guard !opened.screens.isEmpty else { return onCancel() }
-        pointing = Pointing(desktop: opened, pointer: pointer(), screensOnly: selectingScreens, holdings: nil)
+        pointing = Pointing(desktop: opened, pointer: pointer(), icon: icon, holdings: nil)
         lastLook = now
         lastTouch = now
         openedAt = now
@@ -146,12 +148,6 @@ final class PickerController {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-    }
-
-    func selectScreens() {
-        pointing.onlyScreens()
-        dropPhotos()
-        draw()
     }
 
     func close(cancelled: Bool) {
@@ -365,6 +361,7 @@ final class PickerController {
         lastTouch = now
         pointing.press(at: pointer())
         pressedOn = pointing.part
+        pressedOnIcon = pointing.isOnIcon
         pressedAt = pointing.pointer
         draw()
     }
@@ -388,7 +385,8 @@ final class PickerController {
     private func release() {
         guard isVisible else { return }
         pointing.move(to: pointer())
-        guard pointing.part == pressedOn else { return draw() }
+        guard pointing.part == pressedOn, pointing.isOnIcon == pressedOnIcon else { return draw() }
+        if pressedOnIcon { return end("the icon again") }
         switch pointing.part {
         case .recording?: showRecording()
         case let .background(i)?:

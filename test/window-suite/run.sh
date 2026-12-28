@@ -1,8 +1,10 @@
 #!/bin/bash
-# The pill, the setup window and choosing by pointing: test/window-suite/run.sh [tree]
-#   closing setup keeps a live take's pill and nothing else, the red button never
+# The pill, the app's two windows, its menu bar icon and choosing by pointing:
+#   test/window-suite/run.sh [tree]
+#   closing a window keeps a live take's pill and nothing else, the red button never
 #   frees the window setup reopens, and pointing lights, picks, photographs and ends
-#   as it should, with whatever its bar holds. AppKit's show, focus and hide calls and
+#   as it should, with whatever its bar holds. A press on the icon opens choosing or the
+#   short menu, and the settings window follows the backgrounds. AppKit's show, focus and hide calls and
 #   every ScreenCaptureKit call are replaced first, so nothing appears, focus never
 #   moves and no screen is read.
 set -uo pipefail
@@ -25,6 +27,12 @@ if [[ -f "$SRC/Pointing.swift" ]]; then
   fi
 else
   PICKER=("$HERE/picker-none.swift" "$SRC"/{PickerController,PickerView,Thumbnails,CaptureTarget}.swift)
+fi
+if [[ -f "$SRC/StatusIcon.swift" ]]; then
+  "$TREE/app/identity.sh" swift > "$WORK/IdentityTable.swift"
+  PICKER+=("$HERE"/{icon,settings}.swift "$SRC"/{StatusIcon,SettingsController,BackgroundsPane,StatusPane,VoiceCopy,Identity}.swift "$WORK/IdentityTable.swift")
+else
+  PICKER+=("$HERE/icon-none.swift")
 fi
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -o "$WORK/suite" "$HERE/main.swift" "${PICKER[@]}" \
   "$SRC"/{PillController,PillView,PillMic,MicSegment,MicPriority,SetupController,SetupView,Theme,KbdChip}.swift \

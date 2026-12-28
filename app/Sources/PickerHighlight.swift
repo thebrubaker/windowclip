@@ -22,9 +22,11 @@ struct PickerScene: Equatable {
 
     var subject: Subject = .nothing
     var spread: [Seat]?
+    /// The menu bar icon, left clear of the dim: a click there puts choosing away.
+    var icon: CGRect?
 
     var withoutPictures: PickerScene {
-        PickerScene(subject: subject, spread: spread?.map { Seat(window: $0.window, frame: $0.frame, isLit: $0.isLit) })
+        PickerScene(subject: subject, spread: spread?.map { Seat(window: $0.window, frame: $0.frame, isLit: $0.isLit) }, icon: icon)
     }
 }
 
@@ -34,7 +36,7 @@ extension Pointing {
         var window: CapturableWindow?
         switch lit {
         case let .display(display)?:
-            return PickerScene(subject: desktop.screens.first { $0.display.id == display.id }.map { .display($0.frame) } ?? .nothing)
+            return PickerScene(subject: desktop.screens.first { $0.display.id == display.id }.map { .display($0.frame) } ?? .nothing, icon: icon)
         case let .window(found)?:
             window = found
         case nil:
@@ -45,7 +47,7 @@ extension Pointing {
                 .init(window: $0.window, frame: $0.frame, isLit: $0.window.id == window?.id, picture: photos[$0.window.id])
             })
         }
-        return PickerScene(subject: window.map { .window($0.bounds, covers: desktop.inFront(of: $0)) } ?? .nothing)
+        return PickerScene(subject: window.map { .window($0.bounds, covers: desktop.inFront(of: $0)) } ?? .nothing, icon: icon)
     }
 }
 
@@ -97,31 +99,34 @@ final class PickerHighlight {
             root.add(fade, forKey: "fade")
         }
         shown = scene
-        showSubject(scene.subject)
+        showSubject(scene.subject, icon: scene.icon)
         showSpread(scene.spread, animated: animated)
     }
 
-    private func showSubject(_ subject: PickerScene.Subject) {
+    private func showSubject(_ subject: PickerScene.Subject, icon: CGRect?) {
         let all = CGPath(rect: root.bounds, transform: nil)
-        let dimmed = CGMutablePath()
-        dimmed.addPath(all)
+        var clear: CGPath = CGMutablePath()
+        if let icon, screen.frame.contains(icon) { clear = rounded(local(icon).insetBy(dx: 0, dy: 3), 8) }
         ring.path = nil
         ring.mask = nil
         switch subject {
         case let .display(frame) where frame == screen.frame:
-            dimmed.addPath(all)
+            clear = all
             ring.path = CGPath(rect: root.bounds.insetBy(dx: Self.ringWidth / 2, dy: Self.ringWidth / 2), transform: nil)
         case .nothing, .display:
             break
         case let .window(frame, covers):
             let over = covers.map { shape(of: $0) }
-            dimmed.addPath(over.reduce(shape(of: frame)) { $0.subtracting($1) })
+            clear = clear.union(over.reduce(shape(of: frame)) { $0.subtracting($1) })
             ring.path = shape(of: frame, outsetBy: Self.ringWidth / 2)
             if !over.isEmpty {
                 ringMask.path = over.reduce(all) { $0.subtracting($1) }
                 ring.mask = ringMask
             }
         }
+        let dimmed = CGMutablePath()
+        dimmed.addPath(all)
+        dimmed.addPath(clear)
         dim.path = dimmed
     }
 

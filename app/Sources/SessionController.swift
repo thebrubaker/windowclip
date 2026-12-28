@@ -241,11 +241,12 @@ final class SessionController {
 
     // MARK: - Entry points
 
-    /// ⌥⌘R. One key for the whole flow: summon, or stop what's running.
-    func toggle() {
+    /// ⌥⌘R, or a click on the menu bar icon, which says where it is. One key for the
+    /// whole flow: summon, or stop what's running.
+    func toggle(icon: CGRect? = nil) {
         switch phase {
         case .idle:
-            showPicker()
+            showPicker(icon: icon)
         case .picking:
             picker.close(cancelled: true)
             phase = .idle
@@ -256,7 +257,7 @@ final class SessionController {
         case .saved:
             // Don't make the user wait out the confirmation to start the next take.
             dismissSaved()
-            showPicker()
+            showPicker(icon: icon)
         }
     }
 
@@ -301,20 +302,6 @@ final class SessionController {
         return true
     }
 
-    func pickScreen() {
-        switch phase {
-        case .idle:
-            showPicker(selectingScreens: true)
-        case .saved:
-            dismissSaved()
-            showPicker(selectingScreens: true)
-        case .picking:
-            picker.selectScreens()
-        case .countdown, .recording:
-            toggle()
-        }
-    }
-
     /// Esc, while a pill is up.
     func escape(via reason: String = "esc") {
         if let take = quickEscapeTake { return quickEscape(take: take, via: reason) }
@@ -353,7 +340,7 @@ final class SessionController {
         beginCountdown(for: target, request: SessionRequest(source: source, output: output, background: background))
     }
 
-    /// Stop from outside (control surface / debug harness / status menu).
+    /// Stop from outside (control surface / debug harness).
     func requestStop(completion: ((SessionResult) -> Void)? = nil) {
         guard phase == .countdown || phase == .recording else {
             completion?(SessionResult(ok: false, state: describe(phase), error: "not_recording"))
@@ -438,10 +425,10 @@ final class SessionController {
 
     // MARK: - Picking
 
-    private func showPicker(selectingScreens: Bool = false) {
+    private func showPicker(icon: CGRect?) {
         guard canRecordScreen() else { return note("no Screen Recording permission: nothing to choose from") }
         phase = .picking
-        picker.show(selectingScreens: selectingScreens)
+        picker.show(icon: icon)
     }
 
     // MARK: - Countdown
@@ -969,6 +956,9 @@ final class SessionController {
     private func publishState() {
         stateFile?.publish(stateSnapshot())
     }
+
+    /// Another background was chosen, so the next take in `state.json` has changed too.
+    func backgroundsChanged() { publishState() }
 
     /// Called on app termination (quit, logout, restart): a take in progress is
     /// finalized and saved, never discarded.

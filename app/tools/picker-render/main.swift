@@ -85,6 +85,7 @@ func canvas(_ size: CGSize) -> CGContext {
             CGRect(x: r.minX - screen.frame.minX, y: screen.frame.maxY - r.maxY, width: r.width, height: r.height)
         }
         drawGround(screen.frame.size, in: context)
+        if let icon = pointing.icon, screen.frame.contains(icon) { drawIcon(in: flipped(icon), in: context) }
         for window in pointing.desktop.windows.reversed() {
             context.saveGState()
             context.setShadow(offset: CGSize(width: 0, height: -10), blur: 30, color: NSColor(white: 0, alpha: 0.4).cgColor)
@@ -117,6 +118,17 @@ func drawGround(_ size: CGSize, in context: CGContext) {
     context.drawLinearGradient(sky, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
     context.setFillColor(NSColor(white: 0, alpha: 0.25).cgColor)
     context.fill(CGRect(x: 0, y: size.height - 25, width: size.width, height: 25))
+}
+
+/// The menu bar icon, lit as macOS lights one whose menu is open.
+func drawIcon(in frame: CGRect, in context: CGContext) {
+    context.setFillColor(NSColor(white: 1, alpha: 0.22).cgColor)
+    context.addPath(CGPath(roundedRect: frame.insetBy(dx: 0, dy: 3), cornerWidth: 8, cornerHeight: 8, transform: nil))
+    context.fillPath()
+    let symbol = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)!
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular).applying(.init(paletteColors: [.white])))!
+    context.draw(symbol.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: AffineTransform(scale: scale)])!,
+                 in: CGRect(x: frame.midX - symbol.size.width / 2, y: frame.midY - symbol.size.height / 2, width: symbol.size.width, height: symbol.size.height))
 }
 
 func drawPointer(at p: CGPoint, in context: CGContext) {
@@ -206,5 +218,10 @@ MainActor.assumeIsolated {
     draw("5E-spread", spread(many(11), over: 5))
     draw("5F-spread-of-29", spread(many(29), over: 14))
     draw("5G-two-displays", Pointing(desktop: two, pointer: CGPoint(x: 2000, y: 420)))
+    let icon = CGRect(x: 1120, y: 0, width: 34, height: 25)
+    var clicked = Pointing(desktop: few, pointer: CGPoint(x: icon.midX, y: icon.midY), icon: icon)
+    draw("5H-icon-clicked", clicked)
+    clicked.move(to: CGPoint(x: 880, y: 420))
+    draw("5I-icon-clicked-then-a-window", clicked)
     drawBar()
 }

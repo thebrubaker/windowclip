@@ -59,6 +59,32 @@ enum Theme {
     /// paint; guaranteed legibility for a first-time user outranks the rest of it.
     static let setupScrim = Color(red: 28 / 255, green: 28 / 255, blue: 32 / 255).opacity(0.88)
 
+    // MARK: Settings window
+
+    static let settingsWidth: CGFloat = 760
+    static let settingsHPadding: CGFloat = 20
+    static let settingsColumns = 4
+    static let settingsGridGap: CGFloat = 8
+    static let settingsSectionGap: CGFloat = 16
+    static let settingsCellPadding: CGFloat = 6
+    static let settingsLabelGap: CGFloat = 6
+    static let settingsThumbCorner: CGFloat = 6
+    static let settingsCellCorner: CGFloat = 8
+    /// Past this the pictures scroll and the buttons under them stay put.
+    static let settingsMaxGridHeight: CGFloat = 560
+
+    static var settingsThumbSize: CGSize {
+        let gutters = 2 * settingsHPadding + CGFloat(settingsColumns - 1) * settingsGridGap
+        let width = ((settingsWidth - gutters) / CGFloat(settingsColumns) - 2 * settingsCellPadding).rounded(.down)
+        return CGSize(width: width, height: (width * 9 / 16).rounded())
+    }
+
+    static let settingsBackground = NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 34 / 255, alpha: 1)
+    static let settingsCaption = Font.system(size: 12)
+    static let settingsHeading = Font.system(size: 11)
+    /// 0.13em at 11pt.
+    static let settingsHeadingTracking: CGFloat = 1.43
+
     // MARK: Type
 
     static let labelSize: CGFloat = 13

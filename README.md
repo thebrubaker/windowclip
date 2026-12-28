@@ -28,7 +28,7 @@ Output:
 
 - 1920×1080 H.264 MP4 with mic audio
 - Only your target window — overlapping windows, notifications, the dock, the menubar all stay out
-- The window has its native rounded corners, with a soft drop shadow, on the background you picked in the menu (the Big Sur Color Day wallpaper until you pick another)
+- The window has its native rounded corners, with a soft drop shadow, on the background you picked (the Big Sur Color Day wallpaper until you pick another)
 
 Or use it as a plain CLI without Claude — see below.
 
@@ -60,7 +60,7 @@ That's it. The binaries land in `cmd/clicks/clicks`, `cmd/windows/windows`, `cmd
 
 Recording routes through `/Applications/Windowclip.app`, so **the permissions live on the app**, granted once. Because the bundle id is frozen and the app is signed with a real Developer ID, those grants survive every rebuild — see [the hotkey app](#3-the-hotkey-app-no-claude-session-needed).
 
-**You should not need this section.** On first launch the app checks both grants and, if either is missing, puts up a setup window that says what's missing and offers the one action that state allows — request it, open the exact System Settings pane if macOS won't prompt again, or relaunch once a Screen Recording grant has arrived (a grant doesn't reach a process that was already running). If both grants are already in place the app stays invisible, as it does the rest of the time. It's also reachable any time from **Permissions…** in the status menu, for the case where a grant gets revoked later. The table below is what that window is automating, kept here as the reference.
+**You should not need this section.** On first launch the app checks both grants and, if either is missing, puts up a setup window that says what's missing and offers the one action that state allows — request it, open the exact System Settings pane if macOS won't prompt again, or relaunch once a Screen Recording grant has arrived (a grant doesn't reach a process that was already running). If both grants are already in place the app stays invisible, as it does the rest of the time. Settings has the same rows any time, under **Status**, for the case where a grant gets revoked later. The table below is what that window is automating, kept here as the reference.
 
 macOS will also raise its **own** capture-consent dialog when a recording starts, even with Screen Recording granted. That is macOS being careful, not a fault — the setup window forecasts it so it doesn't read as the app being broken.
 
@@ -70,7 +70,7 @@ macOS will also raise its **own** capture-consent dialog when a recording starts
 | **Microphone** | Windowclip.app | AVCaptureSession needs this for audio | Video has no audio track |
 | **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front, and a window you pick is brought to the front | The text is copied but not pasted. A picked window can stay behind another from the same app |
 
-Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted, or when you choose **Allow Accessibility…** in the status menu, which is there until it's granted. The setup window doesn't ask for it, and neither does picking a window. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
+Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted, or when you choose **Allow Accessibility…** in the icon's menu, which is there until it's granted. The setup window doesn't ask for it, and neither does picking a window. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
 
 **`--headless` is the exception.** It bypasses the app and spawns the recorder inside your shell, so the grants it needs are the ones on *your terminal app* (Terminal, iTerm, cmux…) — Screen Recording and Microphone as above, plus **Accessibility** and **Input Monitoring** for the click/cursor track. Input Monitoring doesn't take effect until you restart the terminal. Consolidating onto the app is precisely what makes this table shorter for everyone else.
 
@@ -171,23 +171,27 @@ microphone behind `com.apple.security.device.audio-input` — hence the
 entitlements file applied to both the app and the embedded recorder.
 
 It's an agent app (`LSUIElement`) — no Dock icon, no window until you summon one.
-There's a small menu-bar item, but that's a back pocket, not the interface: start
-a recording, quit, and — the one thing the pill can't do — find a recording again
-after its pill has faded.
+**The menu bar icon.** A click does what `⌥⌘R` does: it starts choosing what to
+record, or stops a recording. It starts on the display whose menu bar you clicked,
+and nothing lights until the pointer has left the menu bar. Clicking the icon again
+puts choosing away. A right-click or control-click opens a short menu: **Settings…**,
+**Allow Accessibility…** while that is missing, and **Quit**. On a Mac set up to send
+its microphone to another one, the switch for that is there too. VoiceOver's press is
+the click, and the menu is the icon's action.
 
-**Recent Recordings.** The menu lists the last five saves, newest first; clicking
-one reveals it in Finder, selected, exactly as clicking the saved pill's filename
-does. Every recording goes through the app — hotkey, CLI, Claude — so every one
-of them lands here, wherever `--output` pointed. Quick takes (`⌘⇧;`) don't: they
-are sent as they are saved, and their videos may be deleted days later. Long names are middle-truncated
-so the timestamp (the part that tells two takes apart) survives. A recording you
-rename, or move on the same disk, is followed. One you've thrown away stays
-listed, greyed and marked *— missing*, rather than silently vanishing or beeping
-at you, and one in the Trash counts as thrown away. The history lives in
-`~/Library/Application Support/Windowclip/recents.json` and survives relaunch.
+**Settings** has two panes. **Backgrounds** shows yours as pictures, grouped as your
+folders are: click one to use it, add more, or open the folder. **Status** says what
+macOS allows Windowclip to do, with the button that fixes what's missing, and reveals
+the log.
 
-**The log** is `~/Library/Logs/Windowclip/windowclip.log` (**Reveal Log** in the
-menu, or `windowclip log`). Each take gets a line naming who started it and
+**The last recording** is in the bar that `⌥⌘R` opens, wherever `--output` put it.
+Quick takes (`⌘⇧;`) aren't kept there: they are sent as they are saved, and their
+videos may be deleted days later. A recording you rename, or move on the same disk, is
+followed, and one in the Trash counts as thrown away. The last five are remembered in
+`~/Library/Application Support/Windowclip/recents.json`.
+
+**The log** is `~/Library/Logs/Windowclip/windowclip.log` (**Reveal Log** in
+Settings, under Status, or `windowclip log`). Each take gets a line naming who started it and
 where its output path and background came from (`request`, `saved` or
 `default`), then its stop reason, and its measured length and size at save.
 Control requests and replies, and the recorder's own stderr, land there too.
@@ -201,7 +205,7 @@ touches a file that was already at that path.
 
 | Step | What you see |
 |------|--------------|
-| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom holds your last recording, your backgrounds and a button for the whole screen. A part with nothing to offer isn't there |
+| `⌥⌘R`, or click the menu bar icon | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom holds your last recording, your backgrounds and a button for the whole screen. A part with nothing to offer isn't there |
 | Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
 | Click or `↩` | Records what is lit, and brings a window to the front with the keyboard. The click never reaches the app beneath |
 | Point at the last recording | It plays above the bar, without sound. A click shows it in Finder. Drag it into any window that takes files, and the file is copied there |
@@ -237,9 +241,8 @@ covers the one you picked, the take still starts, and a Chrome window records as
 still. The log says which happened. A take started by Claude or the CLI never moves
 your windows, and neither does recording the whole screen.
 
-**Recording the whole screen.** Click the bar's button, or bare desktop, or
-choose **Record Entire Screen…** in the menu, where any click picks the display it
-lands on. The countdown, the pill and the stop controls are the same as for a
+**Recording the whole screen.** Click the bar's button, or bare desktop. The
+countdown, the pill and the stop controls are the same as for a
 window. The recording is the display as it is: no background, padding or shadow,
 the real cursor, at the display's own aspect ratio, fit within 3840×2160 (the
 hardware H.264 encoder refuses 5K). Windowclip's own windows are left out of the
@@ -318,7 +321,7 @@ front. Posting a keystroke needs the **Accessibility** permission: the first qui
 take that would have pasted without it is copied as usual, then macOS asks once
 ("would like to control this computer using accessibility features"); turn
 Windowclip on in System Settings › Privacy & Security › Accessibility, and the
-next take pastes. Until then **Allow Accessibility…** in the status menu asks macOS,
+next take pastes. Until then **Allow Accessibility…** in the icon's menu asks macOS,
 or opens that pane once it has asked. `windowclip quick --no-paste` (`"paste": false`) turns it off from the next
 take. The log says for every quick take whether it pasted and why not, and
 `windowclip doctor` reports `autoPaste`.
@@ -416,8 +419,10 @@ APP="app/build/Windowclip.app/Contents/MacOS/Windowclip"
 "$APP" --debug-show gate                        # all granted → shows NOTHING, exits
 "$APP" --debug-show gate --debug-screen denied   # → shows the window
 
-# the status menu's Permissions… entry, clicked for real
-"$APP" --debug-fire-menu "Permissions"
+# the icon's Settings… entry, clicked for real, and each pane by itself
+"$APP" --debug-fire-menu "Settings"
+"$APP" --debug-show backgrounds --debug-capture /tmp/backgrounds.png
+"$APP" --debug-show status      --debug-capture /tmp/status.png
 
 # what macOS actually reports — reads only, cannot raise a prompt
 "$APP" --debug-permissions
@@ -430,9 +435,8 @@ APP="app/build/Windowclip.app/Contents/MacOS/Windowclip"
 # judge a translucent panel over something other than the wallpaper
 "$APP" --debug-show setup --debug-backdrop white --debug-capture /tmp/on-white.png
 
-# the status menu — opened for real, with the real history in it
+# the icon's short menu, opened for real
 "$APP" --debug-show menu --debug-capture /tmp/menu.png
-"$APP" --debug-reveal-recent 0    # click its Nth recent item (disabled = no-op)
 
 # the agent treatment — violet ring + "Claude · " attribution
 "$APP" --debug-show pill-countdown --debug-agent --debug-midline
@@ -455,7 +459,7 @@ The buttons, though, are **real** on every one of those paths — an injected st
 decides what the window says, not what pressing it does. `--debug-setup-action`
 presses one through the window's own handler, because clicking it for real would
 need the Accessibility grant, which only auto-paste asks for and no debug run may
-assume (same reasoning as `--debug-reveal-recent`). Requesting a permission that is already granted is a
+assume. Requesting a permission that is already granted is a
 no-op, which is what makes the request paths safe to exercise on a machine whose
 grants matter: `CGRequestScreenCaptureAccess()` and `AVCaptureDevice.requestAccess`
 both return `true` immediately and raise no prompt.
@@ -488,20 +492,14 @@ access, so a machine that already has the grant never accumulates it.
    app. It runs *last* in startup, after the hotkey, status item and control socket,
    so a user who dismisses it without fixing anything still has a working app — and so
    the window can never be the reason the rest of the app didn't come up.
-2. **On demand, from the status menu's `Permissions…`.** A grant can be revoked months
-   later by someone who has forgotten this window exists; without a way back the app
-   would just quietly stop working, which is the failure this whole feature prevents,
-   reintroduced one level up.
+2. **When a recording is asked for without Screen Recording**, by `⌥⌘R` or the menu bar
+   icon. A grant can be revoked months later by someone who has forgotten this window
+   exists; without a way back the app would just quietly stop working.
 
-`Permissions…` gets its **own** menu section rather than sharing Quit's. macOS gives
-Quit a system-supplied glyph, and an icon on any item makes AppKit reserve an icon
-column for that entire section — so sharing the group pushed this item right to align
-with Quit's *text* while filling nothing, reading as accidentally indented. The menu
-dump (`--debug-show menu`) reports `indent`/`image`/`state`/`key` per item precisely
-because those are what decide an item's left inset.
+Settings › Status shows the same rows at any time.
 
 `--debug-screen` / `--debug-mic` inject into **`Permissions` itself**, not into the
-window's model — so a forced state drives the launch gate, the menu entry, the poll and
+window's model — so a forced state drives the launch gate, the Status pane, the poll and
 the window alike. A fixture that only fools the view cannot exercise any of those.
 `--debug-show setup` keeps its documented default of `needed` for an unspecified row;
 every other surface injects only what was asked for, so an unflagged `--debug-show gate`
@@ -528,6 +526,9 @@ exists because borrowing another app's window doesn't work: a white Preview wind
 parked behind the setup panel lost the z-order to the frontmost app between launch
 and shot, twice, and the "over white" screenshot came back showing a dark terminal.
 Same-app windows order deterministically.
+
+`app/tools/settings-render/run.sh <out-dir>` draws the settings window's panes without
+showing it, and `app/tools/picker-render/run.sh <out-dir>` draws choosing.
 
 `app/tools/inkbox` measures where text ink actually sits relative to a row's
 midline in a screenshot, so "optically centered" stays a number rather than an
@@ -583,9 +584,9 @@ echo '{"command":"escape"}' | nc -U "$SOCK"
 
 ## Changing the background
 
-Pick one from the menu bar menu, **Background ▸**, or from the bar that `⌥⌘R` opens. Every recording after that uses it, whether it was started from the hotkey, the menu, the CLI or an agent, until you pick another. The default is the Big Sur Color Day wallpaper shipped in `assets/big-sur-graphic.jpg`.
+Pick one in **Settings…** (right-click the menu bar icon), or in the bar that `⌥⌘R` opens. Every recording after that uses it, whether it was started from the hotkey, the icon, the CLI or an agent, until you pick another. The default is the Big Sur Color Day wallpaper shipped in `assets/big-sur-graphic.jpg`.
 
-Your saved backgrounds are image files in `~/Library/Application Support/Windowclip/Backgrounds/`. Add one with **Background ▸ Add Background…** (it copies the file in), or drop files into the folder from Finder (**Show Backgrounds Folder**). Each subfolder becomes a titled group in the menu, which keeps a long list scannable, for example one folder per brand. Delete a file in Finder to remove it.
+Your saved backgrounds are image files in `~/Library/Application Support/Windowclip/Backgrounds/`. Add one with **Add…** in Settings (it copies the file in, to the group you pick), or drop files into the folder from Finder (**Show in Finder**). Each subfolder is a titled group in Settings, for example one folder per brand. Settings leaves a leading code like `1B-` off a name and reads its dashes as spaces; the CLI goes by the file's own name. Delete a file in Finder to remove it.
 
 For a single recording, without changing the saved choice:
 
@@ -596,7 +597,7 @@ bun run cli backgrounds                              # what's saved, and which o
 
 The image is scale-to-filled and center-cropped to 1920×1080, so a 16:10 wallpaper loses a strip off its top and bottom. Any JPEG, PNG, HEIC or TIFF works.
 
-`--headless` follows the same order: `--background`, then `RECORDER_BG_IMAGE`, then the menu choice, then the default. `RECORDER_BG_IMAGE` only applies to `--headless`. Set it to `""` there for the recorder's SwiftUI `MeshGradient` fallback (warm peach→mocha).
+`--headless` follows the same order: `--background`, then `RECORDER_BG_IMAGE`, then the saved choice, then the default. `RECORDER_BG_IMAGE` only applies to `--headless`. Set it to `""` there for the recorder's SwiftUI `MeshGradient` fallback (warm peach→mocha).
 
 ---
 

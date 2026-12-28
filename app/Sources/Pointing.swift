@@ -237,8 +237,10 @@ struct Pointing {
 
     private(set) var desktop: Desktop
     private(set) var pointer: CGPoint
-    /// Windows are left alone and only displays light up, for Record Entire Screen….
-    private(set) var screensOnly: Bool
+    /// The menu bar icon, when a click on it began this. A second one ends it.
+    let icon: CGRect?
+    /// Still up in the menu bar after that click, where nothing lights.
+    private var isLeavingIcon: Bool
     private(set) var spread: Spread?
     /// Nil until it is known what the bar holds. There is no bar until then.
     private(set) var holdings: BarHoldings?
@@ -249,10 +251,11 @@ struct Pointing {
     /// How far a hand drifts while its other one is on the keys, in points.
     static let slack: CGFloat = 12
 
-    init(desktop: Desktop, pointer: CGPoint, screensOnly: Bool = false, holdings: BarHoldings? = BarHoldings()) {
+    init(desktop: Desktop, pointer: CGPoint, icon: CGRect? = nil, holdings: BarHoldings? = BarHoldings()) {
         self.desktop = desktop
         self.pointer = pointer
-        self.screensOnly = screensOnly
+        self.icon = icon
+        isLeavingIcon = icon != nil
         self.holdings = holdings
     }
 
@@ -268,6 +271,8 @@ struct Pointing {
 
     var isOnButton: Bool { part == .screen }
 
+    var isOnIcon: Bool { icon?.contains(pointer) == true }
+
     /// The front window on the display the bar is on.
     var front: CapturableWindow? {
         let here = desktop.screen(at: pointer)
@@ -278,11 +283,11 @@ struct Pointing {
     /// spread windows is nothing. Bare desktop and the menu bar are the whole display.
     var lit: CaptureTarget? {
         if let chosen { return window(chosen.id).map(CaptureTarget.window) }
-        guard let screen = desktop.screen(at: pointer) else { return nil }
+        guard let screen = desktop.screen(at: pointer), !isOnIcon, !isLeavingIcon else { return nil }
         if isOnBar { return isOnButton ? .display(screen.display) : nil }
         if let spread { return spread.seat(at: pointer).flatMap { window($0.window.id) }.map(CaptureTarget.window) }
         let inMenuBar = pointer.y < screen.visible.minY
-        if !screensOnly, !inMenuBar, let window = desktop.windows.first(where: { $0.bounds.contains(pointer) }) {
+        if !inMenuBar, let window = desktop.windows.first(where: { $0.bounds.contains(pointer) }) {
             return .window(window)
         }
         return .display(screen.display)
@@ -302,15 +307,8 @@ struct Pointing {
         scrolled = min(max(bar.scrolled + distance, 0), bar.maxScroll)
     }
 
-    mutating func onlyScreens() {
-        screensOnly = true
-        spread = nil
-        chosen = nil
-    }
-
     mutating func toggleSpread() {
         spread = spread == nil ? Spread(of: desktop) : nil
-        screensOnly = false
         chosen = nil
     }
 
@@ -335,6 +333,10 @@ struct Pointing {
 
     mutating func move(to p: CGPoint) {
         pointer = p
+        // The icon's own foot counts too: a menu bar that hides itself takes no room from the display.
+        if let icon, let screen = desktop.screen(at: p), p.y >= max(screen.visible.minY, screen.frame.contains(icon) ? icon.maxY : 0) {
+            isLeavingIcon = false
+        }
         if let chosen, hypot(p.x - chosen.from.x, p.y - chosen.from.y) > Self.slack { self.chosen = nil }
     }
 

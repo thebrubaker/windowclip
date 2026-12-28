@@ -256,13 +256,17 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     }
 
     /// Opens with the pointer somewhere, forgetting what happened before.
-    func open(at p: CGPoint, screens: Bool = false) {
+    func open(at p: CGPoint) {
+        open(at: p) { picker.show() }
+    }
+
+    func open(at p: CGPoint, by show: () -> Void) {
         if picker.isVisible { picker.close(cancelled: false) }
         desktop = Fake.desktop
         pointer = p
         picked = []
         cancelled = 0
-        picker.show(selectingScreens: screens)
+        show()
     }
 
     func point(at p: CGPoint) {
@@ -395,16 +399,6 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     desk.pointer = Fake.onStack
     under?.mouseUp(with: mouse(.leftMouseUp))
     check("a press on the button let go somewhere else does nothing", desk.picked.isEmpty && picker.isVisible && seen(at: Fake.onStack) == .clear, "\(desk.picked)")
-
-    // Record Entire Screen….
-    desk.open(at: Fake.onStack, screens: true)
-    check("choosing a screen lights the display under the pointer", seen(at: Fake.onDesktop) == .clear && seen(at: Fake.onNotes) == .dim)
-    desk.click(Fake.onStack)
-    check("and one click picks it, windows or not", desk.picked == ["Main Display"], "\(desk.picked)")
-    desk.open(at: Fake.onStack)
-    picker.selectScreens()
-    press(.enter)
-    check("switching to screens while pointing does the same", desk.picked == ["Main Display"], "\(desk.picked)")
 
     // Every window spread out.
     func seat(_ window: CapturableWindow) -> CGRect { Spread(of: Fake.desktop).seats.first { $0.window.id == window.id }!.frame }
