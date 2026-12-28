@@ -15,11 +15,30 @@ private func fires(_ steps: [Step]) -> [Double] {
     var fired: [Double] = []
     for step in steps {
         switch step {
-        case let .down(t): rule.down(at: t)
+        case let .down(t): _ = rule.down(at: t)
         case let .up(t): if rule.up(at: t) { fired.append(t) }
         }
     }
     return fired
+}
+
+/// Caps Lock as Apple's keyboard filter counts it: on after 75 ms held, off at once, a shorter
+/// press while it is off dropped. It keeps the clock for the listener too.
+@MainActor private final class MacCapsLock {
+    var on = false, obeys = true, sets = 0, now = 0.0
+    var later: [(Double, @MainActor () -> Void)] = []
+    private var turnsOnAt: Double?
+
+    func run(to time: Double) {
+        while let next = ([turnsOnAt].compactMap { $0 } + later.map(\.0)).min(), next <= time {
+            now = next
+            if turnsOnAt == next { on = true; turnsOnAt = nil }
+            else if let i = later.firstIndex(where: { $0.0 == next }) { later.remove(at: i).1() }
+        }
+        now = max(now, time)
+    }
+    func down(at time: Double) { if on { on = false } else { turnsOnAt = time + 0.075 } }
+    func up(at time: Double) { turnsOnAt = nil }
 }
 
 private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t + held)] }
@@ -53,6 +72,7 @@ private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t 
     var access = false, accessibility = false, secure = false
     var opened = 0, asked = 0, twice = 0
     var refusal = kIOReturnSuccess
+    let mac = MacCapsLock()
     var notes: [String] = []
     let key = CapsLockKey()
     key.system.access = { asked += 1; return access }
@@ -60,13 +80,17 @@ private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t 
     key.system.secureInput = { secure }
     key.system.open = { _ in opened += 1; return refusal }
     key.note = { notes.append($0) }
+    key.system.light = { mac.on }
+    key.system.setLight = { mac.sets += 1; if mac.obeys { mac.on = $0 } }
+    key.system.after = { delay, work in mac.later.append((mac.now + delay, work)) }
     func press(_ steps: [Step]) {
         for step in steps {
             switch step {
-            case let .down(t): key.key(isDown: true, at: t)
-            case let .up(t): key.key(isDown: false, at: t)
+            case let .down(t): mac.run(to: t); mac.down(at: t); key.key(isDown: true, at: t)
+            case let .up(t): mac.run(to: t); mac.up(at: t); key.key(isDown: false, at: t)
             }
         }
+        mac.run(to: mac.now + 1)
     }
 
     key.refresh()
@@ -105,6 +129,35 @@ private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t 
     key.stop()
     press(tap(30) + tap(30 + half))
     check("caps lock: let go (Screen Sharing in front), it runs nothing and claims nothing", twice == 1 && key.problem == nil && !key.isWanted, "\(twice)")
+
+    // The light, on a stand-in for how macOS counts presses: every mix of a short press, which it
+    // drops when Caps Lock is off, and one held past its 75 ms.
+    access = true; accessibility = true; refusal = kIOReturnSuccess
+    var at = 100.0, wrong: [String] = [], untouched = 0
+    for start in [false, true] {
+        for first in [0.03, 0.09] {
+            for second in [0.03, 0.09] {
+                mac.on = start; mac.sets = 0; at += 10; twice = 0
+                key.stop(); key.start { twice += 1 }
+                press(tap(at, held: first) + tap(at + 0.2, held: second))
+                if mac.on != start || twice != 1 { wrong.append("\(start) \(first) \(second)") }
+                if mac.sets == 0 { untouched += 1 }
+            }
+        }
+    }
+    check("caps lock: after a double press the light is back, on or off, however long each press",
+          wrong.isEmpty, wrong.joined(separator: "; "))
+    check("caps lock: and it is set only when macOS counted one press of the two (3 of the 8 mixes)", untouched == 5, "\(untouched) left alone")
+    mac.on = false; mac.sets = 0; twice = 0
+    key.stop(); key.start { twice += 1 }
+    press(tap(300, held: 0.09)); press(tap(302, held: 0.09)); press(tap(304, held: 0.09))
+    check("caps lock: single presses are left as macOS counted them", mac.on && mac.sets == 0 && twice == 0, "on \(mac.on), set \(mac.sets)")
+    press(tap(306, held: 0.09) + tap(306.2, held: 0.03))
+    check("caps lock: turned on by hand earlier, a double press leaves it on", mac.on && twice == 1, "on \(mac.on)")
+    mac.on = false; mac.obeys = false; notes = []
+    key.stop(); key.start { twice += 1 }
+    press(tap(400, held: 0.03) + tap(400.2, held: 0.09))
+    check("caps lock: a light that won't go back is said in the log", notes.last?.contains("could not be put back off") == true, "\(notes)")
 
     // What the log and state.json say.
     let cmdSemi = QuickShortcut.parse("cmd+;").shortcut!

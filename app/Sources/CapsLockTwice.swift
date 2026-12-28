@@ -17,12 +17,14 @@ struct CapsLockTwice {
 
     private var stage = Stage.idle
 
-    mutating func down(at time: TimeInterval) {
+    /// True when this press may be the first of two.
+    mutating func down(at time: TimeInterval) -> Bool {
         if case let .released(first) = stage, time >= first, time - first <= Self.limit {
             stage = .pressedAgain(second: time)
-        } else {
-            stage = .pressed(first: time)
+            return false
         }
+        stage = .pressed(first: time)
+        return true
     }
 
     /// True when this lets go of the second press.

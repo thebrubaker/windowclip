@@ -3,7 +3,8 @@
 // It listens to the keyboard device and not to key events. macOS drops a press that would turn
 // Caps Lock on unless it is held for 75 ms or so, and a dropped press sends no event at all.
 // The device is asked for one key, Caps Lock, so no other key ever reaches the app. Nothing is
-// held back: each press still does what it always did.
+// held back: each press still does what it always did. When macOS dropped just one press of a
+// double press, Caps Lock is left the wrong way round, and is put back as it was.
 //
 // It needs Accessibility (or Input Monitoring) and never asks for it. Opening a keyboard without
 // either makes macOS ask, so `access` is always checked first.
@@ -34,6 +35,11 @@ final class CapsLockKey {
         /// While a password is being typed macOS lets no other app hear the keyboard.
         var secureInput: () -> Bool = { IsSecureEventInputEnabled() }
         var open: @MainActor (CapsLockKey) -> IOReturn = { $0.openKeyboards() }
+        var light: () -> Bool = { CGEventSource.flagsState(.hidSystemState).contains(.maskAlphaShift) }
+        var setLight: (Bool) -> Void = { _ = IOHIDSetModifierLockState(0, Int32(kIOHIDCapsLockState), $0) }
+        var after: (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+        }
     }
 
     /// The only key a keyboard is asked for.
@@ -53,6 +59,10 @@ final class CapsLockKey {
     private var rule = CapsLockTwice()
     private var lastDown = -TimeInterval.infinity
     private var gap = TimeInterval.infinity
+    /// Caps Lock when the key was last left alone, and just before the press that may be the first
+    /// of two. Not read at that press: turning Caps Lock off takes effect at once.
+    private var lightAtRest = false
+    private var lightBefore = false
     private var listening = false
     private var refused: IOReturn = kIOReturnSuccess
     private var manager: IOHIDManager?
@@ -80,6 +90,7 @@ final class CapsLockKey {
         }
         if !listening {
             listening = true
+            lightAtRest = system.light()
             refused = system.open(self)
         }
         problem = refused != kIOReturnSuccess
@@ -91,12 +102,31 @@ final class CapsLockKey {
         if isDown {
             gap = time - lastDown
             lastDown = time
-            rule.down(at: time)
+            if rule.down(at: time) { lightBefore = lightAtRest }
         } else if rule.up(at: time) {
             note("caps lock pressed twice, \(Self.ms(gap)) apart")
+            lightAtRest = lightBefore
+            system.after(Self.settling) { [weak self] in self?.putBackLight() }
             onTwice?()
-        } else if gap > CapsLockTwice.limit, gap <= CapsLockTwice.limit * 2 {
-            note("caps lock pressed twice, \(Self.ms(gap)) apart: over the \(Self.ms(CapsLockTwice.limit)) limit, so not a quick take")
+        } else {
+            system.after(Self.settling) { [weak self] in self.map { $0.lightAtRest = $0.system.light() } }
+            if gap > CapsLockTwice.limit, gap <= CapsLockTwice.limit * 2 {
+                note("caps lock pressed twice, \(Self.ms(gap)) apart: over the \(Self.ms(CapsLockTwice.limit)) limit, so not a quick take")
+            }
+        }
+    }
+
+    /// How long after the key comes up until the light says what that press did.
+    private static let settling: TimeInterval = 0.05
+
+    private func putBackLight() {
+        let wanted = lightBefore
+        guard system.light() != wanted else { return }
+        system.setLight(wanted)
+        system.after(Self.settling) { [weak self] in
+            guard let self else { return }
+            let back = system.light() == wanted
+            note("macOS counted one of the two presses; caps lock \(back ? "put back" : "could not be put back") \(wanted ? "on" : "off")")
         }
     }
 

@@ -362,7 +362,9 @@ them starts a take, and any of them stops it.
 `capslock twice` in that list is Caps Lock pressed twice, quickly (`--shortcut
 'capslock twice'`). It is off unless you add it. One press is still Caps Lock. The
 two presses must be at most 0.3 seconds apart, and only time tells them from Caps
-Lock, one letter, Caps Lock, typed very fast. Each double press leaves a line in the
+Lock, one letter, Caps Lock, typed very fast. macOS ignores a very short press that
+would turn Caps Lock on, so it may count one press of the two; Windowclip then puts
+Caps Lock back as it was. Each double press leaves a line in the
 log with the time between the presses, and so does one that was a little too slow.
 It needs Accessibility, and never asks for it. Without it, or while an app has secure
 input on (as when you type a password), the log and `state.json` say it can't be
