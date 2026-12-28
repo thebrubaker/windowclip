@@ -24,7 +24,7 @@ import Foundation
     s.onPhaseChange = { phase in seen.append((s.describe(phase), session(read()))) }
     let agentOut = URL(fileURLWithPath: "\(scratch)/agent-state.mp4")
     FileManager.default.createFile(atPath: agentOut.path, contents: Data("agent".utf8))
-    let agentBG = Background(id: "Runtime/2D-bonsai-terrace-sun.png", url: URL(fileURLWithPath: "/bg/2D.png"))
+    let agentBG = Background(id: "Harbour/2D-boats-at-rest.png", url: URL(fileURLWithPath: "/bg/2D.png"))
     startWindowTake(s, w, source: .agent(label: "Claude"), output: agentOut, background: agentBG) { _ in }
     pump(3.4); s.requestStop { _ in }; pump(4.7)
     s.onPhaseChange = nil

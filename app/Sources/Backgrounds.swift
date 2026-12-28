@@ -13,7 +13,7 @@ import Combine
 import ImageIO
 
 struct Background: Equatable {
-    /// Path relative to the folder ("Onlook/1B-eclipse.png"); "default" for the bundled one.
+    /// Path relative to the folder ("Shore/1B-morning-tide.png"); "default" for the bundled one.
     let id: String
     let name: String
     let group: String?

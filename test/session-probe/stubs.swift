@@ -15,7 +15,7 @@ struct Background: Equatable {
 
 @MainActor final class Backgrounds {
     static let shared = Backgrounds()
-    var current: Background? = Background(id: "Onlook/1B-eclipse-over-dunes.png", url: URL(fileURLWithPath: "/bg/1B.png"))
+    var current: Background? = Background(id: "Shore/1B-morning-tide.png", url: URL(fileURLWithPath: "/bg/1B.png"))
 }
 
 @MainActor final class RecentRecordings {

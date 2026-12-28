@@ -591,7 +591,7 @@ Your saved backgrounds are image files in `~/Library/Application Support/Windowc
 For a single recording, without changing the saved choice:
 
 ```bash
-bun run cli --background 1B-eclipse-over-dunes ...   # a saved name, an id, `default`, or an image path
+bun run cli --background 1B-morning-tide ...   # a saved name, an id, `default`, or an image path
 bun run cli backgrounds                              # what's saved, and which one is current, as JSON
 ```
 

@@ -26,9 +26,9 @@ cp "$TREE/cmd/recorder/recorder" "$APPDIR/Contents/MacOS/recorder"
 echo "== tree: $TREE"
 
 F="$WORK/fixture"
-mkdir -p "$F/Logs" "$F/Backgrounds/Onlook"
-echo png > "$F/Backgrounds/Onlook/1B.png"
-printf '{"selected":"Onlook/1B.png"}' > "$F/background.json"
+mkdir -p "$F/Logs" "$F/Backgrounds/Shore"
+echo png > "$F/Backgrounds/Shore/1B.png"
+printf '{"selected":"Shore/1B.png"}' > "$F/background.json"
 printf '[{"path":"/tmp/none.mp4","savedAt":1}]' > "$F/recents.json"
 printf '%s\n' "2026-11-13T10:00:00.000-08:00 [session] take 4: recording → saved" \
   "2026-11-13T10:00:04.000-08:00 [session] take 4: saved → idle" > "$F/Logs/windowclip-dev.log"
@@ -41,7 +41,7 @@ r="$(doctor)"
 verdict "dead pid flagged stale" "$(jq -c .state <<<"$r")" \
   test "$(jq -r '.state.stale, .mode, .predicted, .phase' <<<"$r" | paste -sd, -)" == "true,files,true,idle"
 verdict "files prediction: Desktop default, saved background" "$(jq -c .next <<<"$r")" \
-  test "$(jq -r '.next.outputFrom, .next.background, .next.backgroundFrom' <<<"$r" | paste -sd, -)" == "default,Onlook/1B.png,saved"
+  test "$(jq -r '.next.outputFrom, .next.background, .next.backgroundFrom' <<<"$r" | paste -sd, -)" == "default,Shore/1B.png,saved"
 state $$
 r="$(doctor)"
 verdict "a live pid of another program flagged stale" "$(jq -r .state.reason <<<"$r")" \
