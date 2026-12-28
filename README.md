@@ -70,7 +70,7 @@ macOS will also raise its **own** capture-consent dialog when a recording starts
 | **Microphone** | Windowclip.app | AVCaptureSession needs this for audio | Video has no audio track |
 | **Accessibility** | Windowclip.app | Quick record's auto-paste posts ⌘V into the app in front, and a window you pick is brought to the front | The text is copied but not pasted. A picked window can stay behind another from the same app |
 
-Accessibility is asked for only by quick record's auto-paste, once, after the first quick take that would have pasted, or when you choose **Allow Accessibility…** in the icon's menu, which is there until it's granted. The setup window doesn't ask for it, and neither does picking a window. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
+macOS asks for Accessibility once, after the first take that needed it: a quick take that would have pasted, or a recording whose window couldn't be brought to the front. **Allow Accessibility…** in the icon's menu asks too, and is there until it's granted. The setup window doesn't ask for it. The hotkeys use Carbon's `RegisterEventHotKey` and the control surface is a Unix socket, so neither adds an Accessibility, Input Monitoring, Automation, or firewall prompt.
 
 **`--headless` is the exception.** It bypasses the app and spawns the recorder inside your shell, so the grants it needs are the ones on *your terminal app* (Terminal, iTerm, cmux…) — Screen Recording and Microphone as above, plus **Accessibility** and **Input Monitoring** for the click/cursor track. Input Monitoring doesn't take effect until you restart the terminal. Consolidating onto the app is precisely what makes this table shorter for everyone else.
 
@@ -213,7 +213,7 @@ touches a file that was already at that path.
 | `⇥` | Every window spreads out side by side, so one hidden behind others can be picked. `⇥` again puts them back |
 | `←→↑↓` | Move from window to window while they are spread out |
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
-| — | A pill appears bottom-center and counts down **3 · 2 · 1**, naming the app |
+| — | The bar shrinks into a pill, which counts down **3 · 2 · 1** and names the app. With Reduce Motion on, the pill takes its place at once |
 | — | Same pill flips to recording: red dot, elapsed time, **Stop** |
 | Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill flashes `Saved ✓ <file> · <duration>`, fades |
 | Click the filename | Reveals the recording in Finder, selected and ready to drag |
@@ -238,7 +238,8 @@ and it is moving again before the countdown ends.
 Bringing one exact window forward needs **Accessibility**. Without it Windowclip can
 only bring the app forward, and the app puts its own first window on top. If that
 covers the one you picked, the take still starts, and a Chrome window records as a
-still. The log says which happened. A take started by Claude or the CLI never moves
+still. The log says which happened, and after the first such take macOS asks for the
+permission, once. A take started by Claude or the CLI never moves
 your windows, and neither does recording the whole screen.
 
 **Recording the whole screen.** Click the bar's button, or bare desktop. The
@@ -318,7 +319,7 @@ whatever app is in front (it posts ⌘V, as dictation apps do) and the pill says
 **Pasted**. The text stays on the clipboard. It doesn't paste when the command
 failed, when a newer quick take has started, or when Windowclip itself is in
 front. Posting a keystroke needs the **Accessibility** permission: the first quick
-take that would have pasted without it is copied as usual, then macOS asks once
+take that would have pasted without it is copied as usual, then macOS asks, once
 ("would like to control this computer using accessibility features"); turn
 Windowclip on in System Settings › Privacy & Security › Accessibility, and the
 next take pastes. Until then **Allow Accessibility…** in the icon's menu asks macOS,
