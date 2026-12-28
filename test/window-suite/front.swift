@@ -16,6 +16,9 @@ import AppKit
     var raises = true
     var activates = true
 
+    /// What it said of the last run.
+    var came: Bool?
+
     func run(_ order: [CapturableWindow], front: pid_t) -> (asked: [String], notes: [String]) {
         self.order = order
         self.front = front
@@ -38,7 +41,8 @@ import AppKit
             self.front = pid
         }
         var done = false
-        Task { await raiser.bringForward(picked); done = true }
+        // Trees before it was asked said nothing.
+        Task { let said: Any = await raiser.bringForward(picked); came = said as? Bool; done = true }
         let end = Date().addingTimeInterval(3)
         while !done, Date() < end { pump(0.01) }
         return (asked, done ? notes : ["never finished"])
@@ -52,7 +56,8 @@ import AppKit
     let (picked, sibling, sheet, other) = (desk.picked, desk.sibling, desk.sheet, desk.other)
     func expect(_ name: String, _ got: (asked: [String], notes: [String]), _ asked: [String], first: CapturableWindow, note: String?) {
         let said = note.map { got.notes.count == 1 && got.notes[0].contains($0) } ?? got.notes.isEmpty
-        check(name, got.asked == asked && desk.order.first == first && said, "asked=\(got.asked) first=\(desk.order.first?.title ?? "-") log=\(got.notes)")
+        let isTold = desk.came == nil || desk.came == (note == nil || note == "in front after")
+        check(name, got.asked == asked && desk.order.first == first && said && isTold, "came=\(desk.came.map(String.init) ?? "-") asked=\(got.asked) first=\(desk.order.first?.title ?? "-") log=\(got.notes)")
     }
 
     expect("a covered window comes to the front", desk.run([other, sibling, picked], front: 8), ["raise 21"], first: picked, note: "in front after")

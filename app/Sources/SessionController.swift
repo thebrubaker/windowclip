@@ -163,6 +163,8 @@ final class SessionController {
 
     /// Given each window a person picks. Moves nothing until the app installs it.
     var bringForward: (CapturableWindow) -> Void = { _ in }
+    /// The take whose window couldn't be brought forward.
+    private var takeLeftBehind: Int?
 
     private let picker = PickerController()
     private let pill: PillController
@@ -237,6 +239,22 @@ final class SessionController {
             beginCountdown(for: target, request: .human, from: picker.exit)
         }
         picker.onCancel = { [weak self] in self?.phase = .idle }
+    }
+
+    /// A picked window that is still behind others, which may record as a still.
+    func stayedBehind(_ window: CapturableWindow) {
+        guard phase == .countdown || phase == .recording, target == .window(window) else { return }
+        takeLeftBehind = takeNumber
+    }
+
+    /// macOS's own prompt, once ever.
+    private func askForAccessibility(_ tag: String, because trouble: String) {
+        let ask = !effects.askedToPaste()
+        Log.write(tag, "\(trouble): \(AppIdentity.current.name) doesn't have Accessibility"
+            + " (System Settings › Privacy & Security › Accessibility)" + (ask ? "; asking macOS, this once" : ""))
+        guard ask else { return }
+        effects.markAskedToPaste()
+        effects.askToPaste()
     }
 
     // MARK: - Entry points
@@ -687,7 +705,11 @@ final class SessionController {
                 // Another may have started meanwhile, and this one's dismissal would end it.
                 guard self.takeNumber == take, self.phase == .saved else { return }
                 self.pill.update(.saved(url: output, duration: duration))
-                return self.scheduleSavedDismiss()
+                self.scheduleSavedDismiss()
+                if self.takeLeftBehind == take, !self.effects.canPaste() {
+                    self.askForAccessibility("session", because: "take \(take): its window stayed behind others")
+                }
+                return
             }
             self.finishQuick(take: take, output: output, duration: duration, command: afterStopCommand, paste: paste)
         }
@@ -733,13 +755,7 @@ final class SessionController {
                     self.showQuickDone(take: take, output: output, duration: duration, status: target == nil ? copied : "Pasted")
                 }
             case .needsAccess:
-                let ask = !self.effects.askedToPaste()
-                Log.write("quick", "take \(take): not pasted: \(AppIdentity.current.name) doesn't have Accessibility"
-                    + " (System Settings › Privacy & Security › Accessibility)" + (ask ? "; asking macOS, this once" : ""))
-                if ask {
-                    self.effects.markAskedToPaste()
-                    self.effects.askToPaste()
-                }
+                self.askForAccessibility("quick", because: "take \(take): not pasted")
             case let .skip(reason):
                 Log.write("quick", "take \(take): not pasted: \(reason)")
             }

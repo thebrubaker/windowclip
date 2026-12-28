@@ -50,6 +50,11 @@ if grep -q bringForward "$SRC/SessionController.swift"; then
 else
   FRONT_CASE=("$HERE/a/front-case-none.swift")
 fi
+if grep -q 'func stayedBehind' "$SRC/SessionController.swift"; then
+  FRONT_CASE+=("$HERE/a/access-case.swift")
+else
+  FRONT_CASE+=("$HERE/a/access-case-none.swift")
+fi
 if [[ -f "$SRC/PickerExit.swift" ]]; then
   FRONT_CASE+=("$HERE/a/exit-case.swift")
 else

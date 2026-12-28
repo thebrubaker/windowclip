@@ -26,5 +26,9 @@ import AppKit
     func cancel() { onExit = { _ in }; isRunning = false; outputURL = nil }
     func finishBeforeExit(timeout: TimeInterval) -> Int32? { onExit = { _ in }; isRunning = false; return 0 }
     static func describeExit(_ status: Int32) -> String { "exited \(status)" }
-    static func measuredDuration(of url: URL) async -> TimeInterval? { 3 }
+    static var measuring: TimeInterval = 0
+    static func measuredDuration(of url: URL) async -> TimeInterval? {
+        if measuring > 0 { try? await Task.sleep(for: .seconds(measuring)) }
+        return 3
+    }
 }

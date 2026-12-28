@@ -41,6 +41,7 @@ import Foundation
     homeCases(s, pill: pill, scratch: scratch)
     pasteCases(s, pill, w, scratch: scratch)
     exitCases(s, pill, w, scratch: scratch)
+    accessCases(s, w, scratch: scratch)
     for (i, p) in Recorder.prepares.enumerated() { print("      prepare[\(i)] output=\(p.output) bg=\(p.background)") }
     dumpLog()
 }

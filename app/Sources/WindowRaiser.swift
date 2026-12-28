@@ -18,11 +18,15 @@ struct WindowRaiser {
     /// Seconds given to each way of doing it.
     var patience: TimeInterval = 0.5
 
-    func bringForward(_ window: CapturableWindow) async {
-        if isInFront(window) { return }
+    /// Whether it is in front in the end.
+    func bringForward(_ window: CapturableWindow) async -> Bool {
+        if isInFront(window) { return true }
         let began = ProcessInfo.processInfo.systemUptime
         let name = "\(window.app) window \(window.id)"
-        func arrived() { note("\(name) in front after \(Int((ProcessInfo.processInfo.systemUptime - began) * 1000)) ms") }
+        func arrived() -> Bool {
+            note("\(name) in front after \(Int((ProcessInfo.processInfo.systemUptime - began) * 1000)) ms")
+            return true
+        }
 
         var trouble = await raise(window)
         if trouble == nil {
@@ -36,6 +40,7 @@ struct WindowRaiser {
         if await settles({ isInFront(window) }) { return arrived() }
         let rest = frontApp() == window.pid ? "its app came forward, with another window first" : "nor its app"
         note("couldn't bring \(name) to the front: \(trouble ?? ""); \(rest)")
+        return false
     }
 
     /// `butForItsOwn` lets the app keep its own sheets and panels over the window.

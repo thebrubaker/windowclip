@@ -187,7 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.showSetup()
             return false
         }
-        session.bringForward = { window in Task { await WindowRaiser().bringForward(window) } }
+        session.bringForward = { [weak session] window in
+            Task { if await !WindowRaiser().bringForward(window) { session?.stayedBehind(window) } }
+        }
         session.effects = .live(pastes: identity.pastes)
         session.effects.keep = { QuickRetention.keep($0) }
         session.micChoice = { MicList.forNextTake() }

@@ -198,7 +198,8 @@ struct SessionEffects {
     var canPaste: () -> Bool = { false }
     /// Posts ⌘V to the app in front; calls back with that app, or nil when nothing was posted.
     var paste: (@escaping (String?) -> Void) -> Void = { done in done(nil) }
-    /// macOS's Accessibility prompt, and the flag that it was raised once already.
+    /// macOS's Accessibility prompt, and the flag that it was raised once already, whether
+    /// for pasting or for a picked window that stayed behind others.
     var askToPaste: () -> Void = {}
     var askedToPaste: () -> Bool = { true }
     var markAskedToPaste: () -> Void = {}
