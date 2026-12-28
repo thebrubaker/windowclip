@@ -684,6 +684,8 @@ final class SessionController {
                 + "\(measured == nil ? " (elapsed, not measured)" : "") size=\(bytes.map(String.init) ?? "?") bytes")
             self.resolveStop(SessionResult(ok: true, state: "saved", output: output, duration: duration))
             guard quick else {
+                // Another may have started meanwhile, and this one's dismissal would end it.
+                guard self.takeNumber == take, self.phase == .saved else { return }
                 self.pill.update(.saved(url: output, duration: duration))
                 return self.scheduleSavedDismiss()
             }
