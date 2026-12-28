@@ -29,5 +29,10 @@
   {"in": "f1", "problem": "it needs cmd, ctrl or opt, or it would take that key from every app; f13-f20 can go alone"},
   {"in": "shift+f5", "problem": "it needs cmd, ctrl or opt, or it would take that key from every app; f13-f20 can go alone"},
   {"in": "esc", "problem": "esc cancels a quick take, so it can't start one"},
+  {"in": "capslock twice", "text": "capslock twice"},
+  {"in": " Caps Lock Twice ", "text": "capslock twice"},
+  {"in": "capslock", "problem": "caps lock works only alone and pressed twice; write it as capslock twice"},
+  {"in": "caps lock", "problem": "caps lock works only alone and pressed twice; write it as capslock twice"},
+  {"in": "cmd+capslock twice", "problem": "caps lock works only alone and pressed twice; write it as capslock twice"},
   {"in": "f21", "problem": "f21 is not a key it knows (a-z, 0-9, ; ' , . / [ ] \\ - = `, space, f1-f20)"}
 ]

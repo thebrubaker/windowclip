@@ -68,6 +68,7 @@ for c in lists {
 check("Swift list reading matches the table", wrongLists.isEmpty, wrongLists.isEmpty ? "\(lists.count) cases" : wrongLists.joined(separator: "; "))
 
 stepAsideCases()
+MainActor.assumeIsolated { capsLockCases() }
 
 print("shortcut suite (Swift): \(failures) failing")
 exit(failures == 0 ? 0 : 1)

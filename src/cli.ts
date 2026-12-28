@@ -388,6 +388,8 @@ Usage:
                                     opt, except f13-f20, which can go alone.
                                     Give it more than once for several keys,
                                     e.g. --shortcut 'cmd+;' --shortcut f19.
+                                    'capslock twice' is Caps Lock pressed
+                                    twice, quickly (needs Accessibility).
                                     Read at launch.
 
   --dev (or WINDOWCLIP_IDENTITY=dev) talks to the test copy, Windowclip Dev,

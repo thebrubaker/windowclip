@@ -93,6 +93,8 @@ struct LaunchOptions {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What `state.json` says about the quick hotkey: "none", or "registered <keys>" / "failed <keys> (OSStatus n)".
     private var quickHotkeyState = "none"
+    private var quickRegistrations: [QuickRegistration] = []
+    private var quickShortcutProblems: [String] = []
     /// The hotkeys let go while Screen Sharing is in front; empty while this Mac holds them.
     private var steppedAside: [HotkeyManager.Binding] = []
     private var frontAppObserver: NSObjectProtocol?
@@ -225,10 +227,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         HotkeyManager.shared.quickShortcuts = settings.shortcuts
         HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() })
         let system = QuickShortcut.systemShortcuts()
-        let registrations = zip(settings.shortcuts, HotkeyManager.shared.lastStatuses).map {
-            QuickRegistration(shortcut: $0, status: $1, systemClash: $0.clashes(with: system))
+        quickRegistrations = zip(settings.shortcuts, HotkeyManager.shared.quickStatuses).map {
+            QuickRegistration(shortcut: $0, status: $1, systemClash: $0.clashes(with: system),
+                              problem: $0.isCapsLockTwice ? HotkeyManager.shared.capsLock.problem : nil)
         }
-        let report = quickHotkeyReport(registrations, problems: settings.shortcutProblems)
+        quickShortcutProblems = settings.shortcutProblems
+        let report = quickHotkeyReport(quickRegistrations, problems: quickShortcutProblems)
         quickHotkeyState = report.state
         for line in report.log { Log.write("app", line) }
         Log.write("app", "quick record → \(settings.payload["takesGoTo"] ?? "?"), command: \(settings.command ?? "none")")
@@ -265,14 +269,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let back = steppedAside
             steppedAside = []
             let failed = back.filter { !HotkeyManager.shared.reregister($0) }
-            if failed.contains(.quick) { quickHotkeyState = "failed \(Self.keysName(.quick)) (taken while Screen Sharing was in front)" }
+            if back.contains(.quick) {
+                for (i, status) in HotkeyManager.shared.quickStatuses.enumerated() { quickRegistrations[i].status = status }
+                quickHotkeyState = quickHotkeyReport(quickRegistrations, problems: quickShortcutProblems).state
+                _ = refreshCapsLock()
+            }
             Log.write("app", failed.isEmpty
                 ? "hotkeys back (\(back.map(Self.keysName).joined(separator: ", ")))"
                 : "hotkeys back, except \(failed.map(Self.keysName).joined(separator: ", ")): could not register them again; another app probably holds them")
-        } else {
+        } else if !refreshCapsLock() {
             return
         }
         session.stateFile?.publish(session.stateSnapshot())
+    }
+
+    /// Looks again at whether Caps Lock can be heard (Accessibility may be given or taken away
+    /// while the app runs). True when that changed: the log and `quickHotkey` then say so.
+    private func refreshCapsLock() -> Bool {
+        let key = HotkeyManager.shared.capsLock
+        guard key.isWanted, let i = quickRegistrations.firstIndex(where: \.shortcut.isCapsLockTwice) else { return false }
+        key.refresh()
+        guard quickRegistrations[i].problem != key.problem else { return false }
+        quickRegistrations[i].problem = key.problem
+        for line in quickHotkeyReport([quickRegistrations[i]], problems: []).log { Log.write("app", line) }
+        quickHotkeyState = quickHotkeyReport(quickRegistrations, problems: quickShortcutProblems).state
+        return true
     }
 
     private static func keysName(_ binding: HotkeyManager.Binding) -> String {

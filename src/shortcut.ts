@@ -2,6 +2,7 @@
  *  test/shortcut-suite holds both to one table. */
 
 export const DEFAULT_SHORTCUT = "cmd+shift+;";
+const CAPS_LOCK_TWICE = "capslock twice";
 
 const MODIFIERS: { name: string; aliases: string[] }[] = [
   { name: "cmd", aliases: ["cmd", "command"] },
@@ -22,7 +23,12 @@ const STANDALONE = new Set(Array.from({ length: 8 }, (_, i) => `f${i + 13}`));
 export type ParsedShortcut = { text: string; problem?: undefined } | { text?: undefined; problem: string };
 
 export function parseShortcut(raw: string): ParsedShortcut {
-  const parts = raw.trim().toLowerCase().split("+");
+  const lower = raw.trim().toLowerCase();
+  if (lower === CAPS_LOCK_TWICE || lower === "caps lock twice") return { text: CAPS_LOCK_TWICE };
+  if (lower.includes("capslock") || lower.includes("caps lock")) {
+    return { problem: `caps lock works only alone and pressed twice; write it as ${CAPS_LOCK_TWICE}` };
+  }
+  const parts = lower.split("+");
   const key = parts[parts.length - 1];
   if (!key || parts.slice(0, -1).includes("")) {
     return { problem: "write it as modifiers and one key joined by +, like cmd+;" };

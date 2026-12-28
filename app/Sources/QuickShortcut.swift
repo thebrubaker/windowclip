@@ -1,4 +1,5 @@
 // The quick-take shortcuts: `"shortcut"` in quick-record.json, e.g. "cmd+;" or ["cmd+;", "f19"].
+// "capslock twice" is the one that isn't a key combination: CapsLockKey.swift hears it.
 // Twin of src/shortcut.ts; test/shortcut-suite holds both to one table.
 
 import Carbon.HIToolbox
@@ -13,6 +14,10 @@ struct QuickShortcut: Equatable {
 
     static let defaultText = "cmd+shift+;"
     static let standard = QuickShortcut.parse(defaultText).shortcut!
+
+    static let capsLockTwice = QuickShortcut(keyCode: UInt32(kVK_CapsLock), modifiers: 0, text: "capslock twice")
+    static let capsLockTwiceNames: Set<String> = ["capslock twice", "caps lock twice"]
+    var isCapsLockTwice: Bool { self == Self.capsLockTwice }
 
     static let modifierNames: [(name: String, aliases: [String], flag: Int)] = [
         ("cmd", ["cmd", "command"], cmdKey),
@@ -87,6 +92,10 @@ struct QuickShortcut: Equatable {
     /// A shortcut, or why the text isn't one.
     static func parse(_ raw: String) -> (shortcut: QuickShortcut?, problem: String?) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if capsLockTwiceNames.contains(text) { return (capsLockTwice, nil) }
+        if text.contains("capslock") || text.contains("caps lock") {
+            return (nil, "caps lock works only alone and pressed twice; write it as \(capsLockTwice.text)")
+        }
         // "+" is a separator, so a trailing "+" never names the key.
         let parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
         guard let key = parts.last, !key.isEmpty, !parts.dropLast().contains("") else {
@@ -135,8 +144,10 @@ struct QuickShortcut: Equatable {
 /// One quick-take key as the app tried to register it.
 struct QuickRegistration {
     let shortcut: QuickShortcut
-    let status: OSStatus
+    var status: OSStatus
     let systemClash: Bool
+    /// Why Caps Lock can't be heard; nil when it can, and for every other key.
+    var problem: String?
 }
 
 /// What the app logs and publishes about the quick hotkeys at launch.
@@ -146,7 +157,10 @@ func quickHotkeyReport(_ registrations: [QuickRegistration], problems: [String])
     for r in registrations {
         let keys = r.shortcut.text
         if r.systemClash { log.append("quick record: \(keys) is also a system shortcut (System Settings › Keyboard › Keyboard Shortcuts); the system may get it first") }
-        if r.status == noErr {
+        if let problem = r.problem {
+            log.append("can't hear \(keys) for quick record: \(problem)")
+            states.append("failed \(keys) (\(problem))")
+        } else if r.status == noErr {
             log.append("registered \(keys) for quick record")
             states.append("registered \(keys)" + (r.systemClash ? " (also a system shortcut)" : ""))
         } else {

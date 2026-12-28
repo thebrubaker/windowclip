@@ -359,6 +359,17 @@ For more than one shortcut, give `--shortcut` once for each (`--shortcut 'cmd+;'
 --shortcut f19`), or a list in the file (`"shortcut": ["cmd+;", "f19"]`). Any of
 them starts a take, and any of them stops it.
 
+`capslock twice` in that list is Caps Lock pressed twice, quickly (`--shortcut
+'capslock twice'`). It is off unless you add it. One press is still Caps Lock. The
+two presses must be at most 0.3 seconds apart, and only time tells them from Caps
+Lock, one letter, Caps Lock, typed very fast. Each double press leaves a line in the
+log with the time between the presses, and so does one that was a little too slow.
+It needs Accessibility, and never asks for it. Without it, or while an app has secure
+input on (as when you type a password), the log and `state.json` say it can't be
+heard. The app asks the keyboard for Caps Lock alone, so no other key reaches it. It
+hears keyboards connected to this Mac, not one on the far side of a Screen Sharing
+window.
+
 The app reads the shortcut at launch. A hand-written value it can't use falls
 back to `⌘⇧;`. In a list, only that entry is skipped and the others still work;
 a list with no usable entry falls back to `⌘⇧;`. The log, `state.json` and
@@ -372,7 +383,8 @@ it's registered — which is why it's registered *only* for the seconds a pill i
 on screen and released in every exit path. Outside a session, `esc` is yours.
 
 Both hotkeys use Carbon's `RegisterEventHotKey`, which needs **no Accessibility
-permission**. Only auto-paste (below) asks for Accessibility.
+permission**. Only auto-paste (below) asks for Accessibility; `capslock twice` uses
+it if it's there.
 
 **Verifying a surface without recording anything:**
 

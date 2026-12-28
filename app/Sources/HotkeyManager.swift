@@ -3,6 +3,7 @@
 // Why Carbon and not a CGEventTap: an event tap needs Accessibility permission,
 // and this app deliberately introduces ZERO new permission types. RegisterEventHotKey
 // needs none, and it consumes the keystroke so the frontmost app never sees it.
+// The one shortcut Carbon can't register is Caps Lock pressed twice; CapsLockKey hears that.
 //
 // Two hotkeys, with very different lifetimes:
 //   ⌥⌘R — registered for the life of the app. Summons the picker; stops a session.
@@ -69,8 +70,9 @@ final class HotkeyManager {
 
     /// The quick-take keys from quick-record.json; empty is ⌘⇧;. Every one fires `.quick`.
     var quickShortcuts: [QuickShortcut] = []
-    /// One OSStatus per key of the last registration attempt, in order.
-    private(set) var lastStatuses: [OSStatus] = []
+    /// One OSStatus per quick shortcut from the last registration attempt, in order.
+    private(set) var quickStatuses: [OSStatus] = []
+    let capsLock = CapsLockKey()
 
     private var handlerRef: EventHandlerRef?
     private var registered: [Binding: [EventHotKeyRef]] = [:]
@@ -101,7 +103,12 @@ final class HotkeyManager {
             ? quickShortcuts.map { ($0.keyCode, $0.modifiers) }
             : [(binding.keyCode, binding.modifiers)]
         var refs: [EventHotKeyRef] = []
-        lastStatuses = keys.map { key in
+        let statuses = keys.map { key in
+            if key.code == QuickShortcut.capsLockTwice.keyCode {
+                capsLock.note = { Log.write("app", $0) }
+                capsLock.start(onTwice: action)
+                return noErr
+            }
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(key.code, key.modifiers, id, GetApplicationEventTarget(), 0, &ref)
             if status == noErr, let ref { refs.append(ref) } else {
@@ -110,13 +117,15 @@ final class HotkeyManager {
             }
             return status
         }
-        guard !refs.isEmpty else { return false }
+        if binding == .quick { quickStatuses = statuses }
+        guard statuses.contains(noErr) else { return false }
         registered[binding] = refs
         return true
     }
 
     func unregister(_ binding: Binding) {
         for ref in registered.removeValue(forKey: binding) ?? [] { UnregisterEventHotKey(ref) }
+        if binding == .quick { capsLock.stop() }
     }
 
     /// Registers a binding again with the action it last had; false when it never had one or the keys are taken.
