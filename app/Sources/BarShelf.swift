@@ -15,30 +15,13 @@ final class BarShelf {
     private(set) var isLooking = false
 
     var reveal: (URL) -> Void = { revealInFinder($0) }
-    /// A file's date and size, or nil if it is gone. Called off the main thread.
-    var stamp: @Sendable (URL) -> Stamp? = { Stamp(of: $0) }
-
-    struct Stamp: Hashable, Sendable {
-        let path: String
-        let modified: Date
-        let bytes: Int
-
-        /// Not from `URL.resourceValues`, which remembers its answers.
-        init?(of url: URL) {
-            guard let found = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path) else { return nil }
-            path = url.path
-            modified = found[.modificationDate] as? Date ?? .distantPast
-            bytes = found[.size] as? Int ?? 0
-        }
-    }
 
     private let backgrounds: Backgrounds
     private let recents: RecentRecordings
-    private let disk = DispatchQueue(label: "bar.recording", qos: .userInteractive)
     private var looks = 0
     /// The last recording with its pictures, and the file they were made from.
-    private var pictured: (stamp: Stamp, recording: BarContents.Recording)?
-    private var picturing: Stamp?
+    private var pictured: (stamp: RecentRecordings.Stamp, recording: BarContents.Recording)?
+    private var picturing: RecentRecordings.Stamp?
 
     init(backgrounds: Backgrounds, recents: RecentRecordings) {
         self.backgrounds = backgrounds
@@ -71,29 +54,16 @@ final class BarShelf {
 
     private func findRecording() {
         looks += 1
-        let look = looks, stamp = stamp
-        let urls = recents.entries.map(\.url)
-        isLooking = !urls.isEmpty
-        guard isLooking else { return }
-        disk.async {
-            var found: (url: URL, stamp: Stamp)?
-            for url in urls {
-                guard let stamp = stamp(url) else { continue }
-                found = (url, stamp)
-                break
-            }
-            let last = found
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard look == self.looks else { return }
-                    self.isLooking = false
-                    if let last { self.show(last.url, last.stamp) }
-                }
-            }
+        let look = looks
+        isLooking = true
+        recents.follow { [weak self] found in
+            guard let self, look == looks else { return }
+            isLooking = false
+            if let found { show(found.url, found.stamp) }
         }
     }
 
-    private func show(_ url: URL, _ stamp: Stamp) {
+    private func show(_ url: URL, _ stamp: RecentRecordings.Stamp) {
         if let pictured, pictured.stamp == stamp {
             contents.recording = pictured.recording
             return

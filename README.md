@@ -180,9 +180,10 @@ one reveals it in Finder, selected, exactly as clicking the saved pill's filenam
 does. Every recording goes through the app — hotkey, CLI, Claude — so every one
 of them lands here, wherever `--output` pointed. Quick takes (`⌘⇧;`) don't: they
 are sent as they are saved, and their videos may be deleted days later. Long names are middle-truncated
-so the timestamp (the part that tells two takes apart) survives. A recording
-you've since moved or thrown away stays listed, greyed and marked *— missing*,
-rather than silently vanishing or beeping at you. The history lives in
+so the timestamp (the part that tells two takes apart) survives. A recording you
+rename, or move on the same disk, is followed. One you've thrown away stays
+listed, greyed and marked *— missing*, rather than silently vanishing or beeping
+at you, and one in the Trash counts as thrown away. The history lives in
 `~/Library/Application Support/Windowclip/recents.json` and survives relaunch.
 
 **The log** is `~/Library/Logs/Windowclip/windowclip.log` (**Reveal Log** in the
@@ -203,7 +204,7 @@ touches a file that was already at that path.
 | `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom holds your last recording, your backgrounds and a button for the whole screen. A part with nothing to offer isn't there |
 | Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
 | Click or `↩` | Records what is lit, and brings a window to the front with the keyboard. The click never reaches the app beneath |
-| Point at the last recording | It plays above the bar, without sound. A click shows it in Finder |
+| Point at the last recording | It plays above the bar, without sound. A click shows it in Finder. Drag it into any window that takes files, and the file is copied there |
 | Point at a background | The window in front, set on that background. A click chooses it for every recording after, and choosing a window goes on. Scroll sideways when there are more than fit |
 | `⇥` | Every window spreads out side by side, so one hidden behind others can be picked. `⇥` again puts them back |
 | `←→↑↓` | Move from window to window while they are spread out |

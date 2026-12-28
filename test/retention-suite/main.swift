@@ -223,6 +223,8 @@ do {
 
 print("-- quick takes in an old Recent Recordings list")
 MainActor.assumeIsolated { recentsCases() }
+print("-- following recordings that are renamed, moved or deleted")
+MainActor.assumeIsolated { followCases() }
 
 print("-- the open-file scan on this Mac")
 switch OpenFiles.scan() {

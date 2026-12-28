@@ -18,6 +18,7 @@ final class PickerOverlayView: NSView {
     var onPress: () -> Void = {}
     var onClick: () -> Void = {}
     var onCancel: () -> Void = {}
+    var onDrag: (NSEvent) -> Void = { _ in }
     var onScroll: (NSEvent) -> Void = { _ in }
     private var pressed = false
 
@@ -28,6 +29,10 @@ final class PickerOverlayView: NSView {
     override func mouseDown(with event: NSEvent) {
         pressed = true
         onPress()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if pressed { onDrag(event) }
     }
 
     /// On release, so the app beneath never sees half a click.
@@ -73,6 +78,9 @@ final class PickerController {
     private var overlays: [Overlay] = []
     private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
     private var pressedOn: PickerBar.Part?
+    /// Where a press that could still become a drag began.
+    private var pressedAt: CGPoint?
+    private var dragged: RecordingDrag?
     private var opened = Desktop(windows: [], screens: [])
     private var shown: PickerScene?
     private var bar: NSHostingView<PickerBarView>?
@@ -159,7 +167,7 @@ final class PickerController {
         larger.show(nil, animated: false)
         for overlay in overlays {
             overlay.highlight.show(PickerScene(), animated: false)
-            overlay.panel.orderOut(nil)
+            if dragged?.holds(overlay.panel) != true { overlay.panel.orderOut(nil) }
         }
         overlays = []
         shown = nil
@@ -195,6 +203,7 @@ final class PickerController {
         view.onPress = { [weak self] in self?.press() }
         view.onClick = { [weak self] in self?.release() }
         view.onCancel = { [weak self] in self?.end("right click") }
+        view.onDrag = { [weak self, weak view] in if let view { self?.drag($0, from: view) } }
         view.onScroll = { [weak self] in self?.scroll($0) }
         let drawing = NSView(frame: view.bounds)
         drawing.layer = highlight.root
@@ -356,10 +365,28 @@ final class PickerController {
         lastTouch = now
         pointing.press(at: pointer())
         pressedOn = pointing.part
+        pressedAt = pointing.pointer
         draw()
     }
 
+    /// The picker goes as the drag begins, and leaves the drag to end by itself.
+    private func drag(_ event: NSEvent, from view: PickerOverlayView) {
+        let p = pointer()
+        guard pressedOn == .recording, let pressedAt, hypot(p.x - pressedAt.x, p.y - pressedAt.y) >= RecordingDrag.threshold,
+              let recording = contents.recording, let place = pointing.bar?.recording,
+              let overlay = overlays.first(where: { $0.panel.contentView === view }) else { return }
+        self.pressedAt = nil
+        dragged?.end()
+        let drag = RecordingDrag(from: overlay.panel, onBegin: { [weak self] in self?.end("dragging the last recording out") },
+                                 onEnd: { [weak self] in self?.dragged = nil })
+        dragged = drag
+        let screen = overlay.screen.frame
+        drag.begin(recording.url, picture: recording.small,
+                   at: CGRect(x: place.minX - screen.minX, y: screen.maxY - place.maxY, width: place.width, height: place.height), in: view, with: event)
+    }
+
     private func release() {
+        guard isVisible else { return }
         pointing.move(to: pointer())
         guard pointing.part == pressedOn else { return draw() }
         switch pointing.part {

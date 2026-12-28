@@ -21,9 +21,25 @@ import Foundation
 final class RecentRecordings {
     static let shared = RecentRecordings()
 
-    struct Entry: Equatable {
+    struct Entry: Equatable, Sendable {
         var url: URL
         var savedAt: Date
+        /// Follows the file through a rename or a move on its disk.
+        var bookmark: Data?
+    }
+
+    /// Where a recording is now.
+    struct Found: Sendable {
+        let url: URL
+        let bookmark: Data?
+        let stamp: Stamp
+    }
+
+    /// The same for as long as the file is where it was and unchanged.
+    struct Stamp: Hashable, Sendable {
+        let path: String
+        let modified: Date
+        let bytes: Int
     }
 
     /// Five is the feature. This is a five-line menu, not a library — no paging,
@@ -31,15 +47,20 @@ final class RecentRecordings {
     private let limit = 5
     private let storeURL: URL
 
+    private let disk = DispatchQueue(label: "recents", qos: .userInteractive)
+
     private(set) var entries: [Entry] = []
     var onRecord: () -> Void = {}
+    /// Called off the main thread.
+    var find: @Sendable (Entry) -> Found? = RecentRecordings.find
 
     init(storeURL: URL = RecentRecordings.defaultStoreURL) {
         self.storeURL = storeURL
         let stored = Self.load(from: storeURL)
         // Builds before DIG-3079 listed quick takes too. The file is rewritten
-        // because the doctor and the CLI read it, not this list.
-        entries = stored.filter { !QuickRecordSettings.namesQuickTake($0.url) }
+        // because the doctor and the CLI read it, not this list. Those builds kept
+        // no bookmarks, so an entry with one is a recording, wherever it is now.
+        entries = stored.filter { $0.bookmark != nil || !QuickRecordSettings.namesQuickTake($0.url) }
         if entries.count < stored.count { save() }
     }
 
@@ -67,6 +88,64 @@ final class RecentRecordings {
         onRecord()
     }
 
+    // MARK: - Following the files
+
+    /// Where a recording is now, or nil if it was deleted, which one in the Trash counts as.
+    /// Asks the disk, and a drive can take seconds to answer.
+    @Sendable nonisolated static func find(_ entry: Entry) -> Found? {
+        var isStale = false
+        let followed = entry.bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: [.withoutUI, .withoutMounting, .withoutImplicitStartAccessing], relativeTo: nil, bookmarkDataIsStale: &isStale)
+        }
+        let url = (followed ?? entry.url).standardizedFileURL
+        // Not from `URL.resourceValues`, which remembers its answers.
+        guard !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }),
+              let facts = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
+        else { return nil }
+        var bookmark = entry.bookmark
+        if followed == nil || isStale {
+            // An ordinary bookmark lets whoever reads this list open the recording.
+            bookmark = (try? url.bookmarkData(options: .withoutImplicitSecurityScope)) ?? bookmark
+        }
+        let stamp = Stamp(path: url.path, modified: facts[.modificationDate] as? Date ?? .distantPast, bytes: facts[.size] as? Int ?? 0)
+        return Found(url: url, bookmark: bookmark, stamp: stamp)
+    }
+
+    /// Finds every recording again, and hands over the newest that still exists as soon as
+    /// the disk has said which it is.
+    func follow(_ newest: @escaping @MainActor (Found?) -> Void) {
+        let asked = entries, find = find
+        guard !asked.isEmpty else { return newest(nil) }
+        disk.async {
+            var found: [(Entry, Found)] = []
+            for entry in asked {
+                guard let now = find(entry) else { continue }
+                if found.isEmpty { DispatchQueue.main.async { newest(now) } }
+                found.append((entry, now))
+            }
+            let all = found
+            DispatchQueue.main.async {
+                if all.isEmpty { newest(nil) }
+                self.keep(all)
+            }
+        }
+    }
+
+    /// One that wasn't found keeps its place and its bookmark: it can come back out of the
+    /// Trash, or its drive be plugged in again.
+    private func keep(_ found: [(Entry, Found)]) {
+        let before = entries
+        for (entry, now) in found {
+            guard let i = entries.firstIndex(of: entry) else { continue }
+            if entry.url != now.url { note("recents: \(entry.url.lastPathComponent) is now \(now.url.path)") }
+            entries[i].url = now.url
+            entries[i].bookmark = now.bookmark
+        }
+        var paths = Set<String>()
+        entries.removeAll { !paths.insert($0.url.path).inserted }
+        if entries != before { save() }
+    }
+
     /// Middle truncation, not tail: recordings are named `<slug>-<timestamp>.mp4`
     /// and the timestamp is the part that tells two takes apart. Cutting the tail
     /// would leave five menu items that all read the same.
@@ -83,10 +162,12 @@ final class RecentRecordings {
     private struct Stored: Codable {
         var path: String
         var savedAt: Double
+        /// Builds that don't know it read the rest and leave it out when they write.
+        var bookmark: Data?
     }
 
     private func save() {
-        let stored = entries.map { Stored(path: $0.url.path, savedAt: $0.savedAt.timeIntervalSince1970) }
+        let stored = entries.map { Stored(path: $0.url.path, savedAt: $0.savedAt.timeIntervalSince1970, bookmark: $0.bookmark) }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -109,7 +190,7 @@ final class RecentRecordings {
             return []
         }
         return stored.map {
-            Entry(url: URL(fileURLWithPath: $0.path), savedAt: Date(timeIntervalSince1970: $0.savedAt))
+            Entry(url: URL(fileURLWithPath: $0.path), savedAt: Date(timeIntervalSince1970: $0.savedAt), bookmark: $0.bookmark)
         }
     }
 }

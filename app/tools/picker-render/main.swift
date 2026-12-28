@@ -84,11 +84,7 @@ func canvas(_ size: CGSize) -> CGContext {
         func flipped(_ r: CGRect) -> CGRect {
             CGRect(x: r.minX - screen.frame.minX, y: screen.frame.maxY - r.maxY, width: r.width, height: r.height)
         }
-        let sky = CGGradient(colorsSpace: nil, colors: [NSColor(srgbRed: 0.17, green: 0.24, blue: 0.31, alpha: 1).cgColor,
-                                                        NSColor(srgbRed: 0.44, green: 0.56, blue: 0.65, alpha: 1).cgColor] as CFArray, locations: nil)!
-        context.drawLinearGradient(sky, start: .zero, end: CGPoint(x: screen.frame.width, y: screen.frame.height), options: [])
-        context.setFillColor(NSColor(white: 0, alpha: 0.25).cgColor)
-        context.fill(CGRect(x: 0, y: screen.frame.height - 25, width: screen.frame.width, height: 25))
+        drawGround(screen.frame.size, in: context)
         for window in pointing.desktop.windows.reversed() {
             context.saveGState()
             context.setShadow(offset: CGSize(width: 0, height: -10), blur: 30, color: NSColor(white: 0, alpha: 0.4).cgColor)
@@ -108,15 +104,25 @@ func canvas(_ size: CGSize) -> CGContext {
             draw(PickerBarView(bar: bar, contents: contents, pointedAt: pointing.part), at: flipped(bar.frame), in: context)
         }
         if screen.frame.contains(pointing.pointer) {
-            let cursor = NSCursor.arrow
-            let p = flipped(CGRect(origin: pointing.pointer, size: .zero)).origin
-            let size = cursor.image.size
-            context.draw(cursor.image.cgImage(forProposedRect: nil, context: nil, hints: nil)!,
-                         in: CGRect(x: p.x - cursor.hotSpot.x, y: p.y - size.height + cursor.hotSpot.y, width: size.width, height: size.height))
+            drawPointer(at: flipped(CGRect(origin: pointing.pointer, size: .zero)).origin, in: context)
         }
         context.restoreGState()
     }
     write(context.makeImage()!, slug)
+}
+
+func drawGround(_ size: CGSize, in context: CGContext) {
+    let sky = CGGradient(colorsSpace: nil, colors: [NSColor(srgbRed: 0.17, green: 0.24, blue: 0.31, alpha: 1).cgColor,
+                                                    NSColor(srgbRed: 0.44, green: 0.56, blue: 0.65, alpha: 1).cgColor] as CFArray, locations: nil)!
+    context.drawLinearGradient(sky, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+    context.setFillColor(NSColor(white: 0, alpha: 0.25).cgColor)
+    context.fill(CGRect(x: 0, y: size.height - 25, width: size.width, height: 25))
+}
+
+func drawPointer(at p: CGPoint, in context: CGContext) {
+    let cursor = NSCursor.arrow, size = cursor.image.size
+    context.draw(cursor.image.cgImage(forProposedRect: nil, context: nil, hints: nil)!,
+                 in: CGRect(x: p.x - cursor.hotSpot.x, y: p.y - size.height + cursor.hotSpot.y, width: size.width, height: size.height))
 }
 
 /// A layer as Core Animation puts it on a screen. `CALayer.render(in:)` draws shadows too

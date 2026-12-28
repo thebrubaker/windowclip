@@ -102,6 +102,45 @@ private struct MadeUpWindow: View {
     }
 }
 
+/// A made-up window that takes files, with one over its field.
+private struct TakesFiles: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            Color(red: 0.953, green: 0.957, blue: 0.965).frame(width: 138)
+            ForEach(0..<4) { i in
+                Circle().fill(.black.opacity(0.18)).frame(width: 20, height: 20).offset(x: 12, y: 42 + CGFloat(i) * 34)
+                Capsule().fill(.black.opacity(0.18)).frame(width: [71, 50, 64, 43][i], height: 7).offset(x: 40, y: 49 + CGFloat(i) * 34)
+            }
+            ForEach(Array([(154, 24, 168, false), (154, 56, 99, false), (311, 88, 133, true), (154, 120, 180, false), (357, 152, 87, true)].enumerated()), id: \.offset) { _, said in
+                Capsule().fill(said.3 ? Color(red: 0.04, green: 0.52, blue: 1) : .black.opacity(0.08))
+                    .frame(width: CGFloat(said.2), height: 24).offset(x: CGFloat(said.0), y: CGFloat(said.1))
+            }
+            Capsule().strokeBorder(Color(red: 0.04, green: 0.52, blue: 1), lineWidth: 2).frame(width: 290, height: 28).offset(x: 154, y: 288)
+        }
+        .frame(width: 460, height: 330, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.4), radius: 15, y: 10)
+        .padding(40)
+    }
+}
+
+/// The picture under the pointer once the picker has gone.
+@MainActor private func drawDrag(of recording: CGImage) {
+    let context = canvas(CGSize(width: 600, height: 450))
+    drawGround(CGSize(width: 600, height: 450), in: context)
+    let window = ImageRenderer(content: TakesFiles())
+    window.scale = scale
+    context.draw(window.cgImage!, in: CGRect(x: 84, y: 58, width: 460, height: 330).insetBy(dx: -40, dy: -40))
+    let place = CGRect(x: 351, y: 62, width: PickerBar.recordingSize.width, height: PickerBar.recordingSize.height)
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    RecordingDrag.image(of: recording, size: place.size)!.draw(in: place.insetBy(dx: -RecordingDrag.shadowMargin, dy: -RecordingDrag.shadowMargin))
+    NSGraphicsContext.current = nil
+    drawPointer(at: CGPoint(x: place.minX + 44, y: place.maxY - 30), in: context)
+    write(context.makeImage()!, "4D-drag-the-recording-out")
+}
+
 @MainActor func drawBar() {
     let store = Backgrounds()
     var contents = BarContents(backgrounds: store.all.map {
@@ -136,6 +175,8 @@ private struct MadeUpWindow: View {
     draw("4B-point-at-a-background", pointing(at: within(bar.tile(min(5, contents.backgrounds.count - 1)), 22, 13), holding: contents), contents, of: photograph)
     draw("4C-point-at-the-last-recording", pointing(at: within(bar.recording!, 44, 30), holding: contents), contents, of: photograph)
     draw("4E-point-at-the-screen-icon", pointing(at: within(bar.button, 24, 33), holding: contents), contents, of: photograph)
+
+    drawDrag(of: contents.recording!.small!)
 
     // From the square to thirty backgrounds.
     var alone = contents, one = contents, many = contents

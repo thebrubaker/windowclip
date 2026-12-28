@@ -6,6 +6,7 @@
 #   every ScreenCaptureKit call are replaced first, so nothing appears, focus never
 #   moves and no screen is read.
 set -uo pipefail
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TREE="${1:-$(cd "$HERE/../.." && pwd)}"
 SRC="$TREE/app/Sources"
@@ -16,6 +17,7 @@ if [[ -f "$SRC/Pointing.swift" ]]; then
   if [[ -f "$SRC/WindowRaiser.swift" ]]; then PICKER+=("$HERE/front.swift" "$SRC/WindowRaiser.swift"); else PICKER+=("$HERE/front-none.swift"); fi
   if [[ -f "$SRC/BarShelf.swift" ]]; then
     PICKER+=("$HERE"/{bar,bar-stubs,movie}.swift "$SRC"/{BarShelf,PickerLarger,Backgrounds,RecentRecordings}.swift "$TREE/cmd/recorder/Sizing.swift")
+    if [[ -f "$SRC/RecordingDrag.swift" ]]; then PICKER+=("$HERE/drag.swift" "$SRC/RecordingDrag.swift"); else PICKER+=("$HERE/drag-none.swift"); fi
     RECORDER_PADDING="$(sed -n 's/.*let padRatio: CGFloat = \([0-9.]*\).*/\1/p' "$TREE/cmd/recorder/Composer.swift")"
     export RECORDER_PADDING
   else

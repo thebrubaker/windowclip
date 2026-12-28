@@ -261,7 +261,7 @@ func scrolled(_ x: Int32, _ y: Int32) -> NSEvent {
     let slow = Shelf("slow", backgrounds: 3, recordings: [movie])
     _ = until { slow.shelf.contents.recording?.small != nil }
     let answer = DispatchSemaphore(value: 0)
-    slow.shelf.stamp = { _ = answer.wait(timeout: .now() + 3); return BarShelf.Stamp(of: $0) }
+    slow.makeDiskWait { _ = answer.wait(timeout: .now() + 3) }
     picker.shelf = slow.shelf
     let began = Date()
     desk.open(at: Fake.onStack)
@@ -281,8 +281,11 @@ func scrolled(_ x: Int32, _ y: Int32) -> NSEvent {
     desk.point(at: Fake.onStack)
     check("it joins once the pointer is off it", barShown()?.bar.recording != nil && barShown()?.contents.recording?.small != nil)
 
-    // Recordings that go.
+    // Dragging it out, and following it.
     picker.shelf = sources.shelf
+    dragCases(desk, sources, movie)
+
+    // Recordings that go.
     try! FileManager.default.removeItem(at: movie)
     desk.open(at: Fake.onStack)
     check("a deleted recording gives way to the one before it", until { barShown()?.contents.recording?.url == older })

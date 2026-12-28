@@ -698,10 +698,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func recentItem(for entry: RecentRecordings.Entry) -> NSMenuItem {
-        let url = entry.url
-        let exists = FileManager.default.fileExists(atPath: url.path)
+        let found = RecentRecordings.find(entry)
+        let url = found?.url ?? entry.url
+        let exists = found != nil
         let name = RecentRecordings.displayName(for: url)
-        // A recording that has been moved or thrown away stays listed but greyed
+        // A recording that has been thrown away stays listed but greyed
         // and labelled — silently dropping it would leave the user wondering
         // whether the app forgot, and firing a reveal at a dead path would beep
         // for no reason they can see.
