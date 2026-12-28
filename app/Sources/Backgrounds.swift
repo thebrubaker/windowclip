@@ -173,21 +173,33 @@ final class Backgrounds {
 
     // MARK: - Thumbnails
 
-    /// Never decodes on the caller's thread: a 17 MB PNG takes ~200 ms. Missing
+    /// The menu's. Never decodes on the caller's thread: a 17 MB PNG takes ~200 ms. Missing
     /// thumbnails come back as a swatch and are made in the background.
     func thumbnail(for background: Background) -> NSImage {
         thumbnails.image(for: background.url)
     }
 
+    /// The bundled one first, then the saved ones.
+    var all: [Background] { [bundledDefault].compactMap { $0 } + saved() }
+
+    /// For the picker's bar, or nil until they are made. `onPictures` follows.
+    func pictures(for background: Background) -> BackgroundPictures? {
+        thumbnails.pictures(for: background.url)
+    }
+
+    /// Called as each background's pictures are made.
+    var onPictures: (URL, BackgroundPictures) -> Void {
+        get { thumbnails.onPictures }
+        set { thumbnails.onPictures = newValue }
+    }
+
     func warmThumbnails() {
-        for item in [bundledDefault].compactMap({ $0 }) + saved() {
-            _ = thumbnails.image(for: item.url)
-        }
+        for item in all { _ = thumbnails.pictures(for: item.url) }
     }
 
     func payload() -> [String: Any] {
         let current = self.current
-        let items = ([bundledDefault].compactMap { $0 } + saved()).map { item -> [String: Any] in
+        let items = all.map { item -> [String: Any] in
             var entry: [String: Any] = [
                 "id": item.id, "name": item.name, "path": item.url.path,
                 "current": item.id == current?.id,
@@ -199,74 +211,95 @@ final class Backgrounds {
     }
 }
 
-/// Menu-sized, centre-cropped to the recording's 16:9, so each row previews
-/// what a recording will actually show.
+/// A background at the sizes the app draws it, each at 2x and cropped from the middle, as
+/// the recorder crops it.
+struct BackgroundPictures {
+    /// The menu's, with round corners.
+    let menu: NSImage
+    let small: CGImage
+    let large: CGImage
+
+    static let menuSize = CGSize(width: 48, height: 27)
+    static let smallSize = PickerBar.tileSize
+    static let largeSize = CGSize(width: PickerLarger.box.width, height: PickerLarger.box.width * 9 / 16)
+
+    /// One decode makes all three. A 17 MB PNG takes ~200 ms.
+    init?(of url: URL) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Int(Self.largeSize.width * 4),
+              ] as CFDictionary),
+              let large = decoded.filling(Self.largeSize),
+              let small = decoded.filling(Self.smallSize),
+              let menu = large.filling(Self.menuSize, corner: 3)
+        else { return nil }
+        self.large = large
+        self.small = small
+        self.menu = NSImage(cgImage: menu, size: Self.menuSize)
+    }
+}
+
+extension CGImage {
+    /// Scaled to cover a size in points, at 2x, and cropped to it from the middle.
+    func filling(_ size: CGSize, corner: CGFloat = 0) -> CGImage? {
+        let bounds = CGRect(x: 0, y: 0, width: (size.width * 2).rounded(), height: (size.height * 2).rounded())
+        guard let context = CGContext(
+            data: nil, width: Int(bounds.width), height: Int(bounds.height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        if corner > 0 {
+            context.addPath(CGPath(roundedRect: bounds, cornerWidth: corner * 2, cornerHeight: corner * 2, transform: nil))
+            context.clip()
+        }
+        let k = max(bounds.width / CGFloat(width), bounds.height / CGFloat(height))
+        let w = CGFloat(width) * k, h = CGFloat(height) * k
+        context.draw(self, in: CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h))
+        return context.makeImage()
+    }
+}
+
 @MainActor
 final class ThumbnailCache {
-    nonisolated static let size = NSSize(width: 48, height: 27)
-
     private struct Key: Hashable {
         let path: String
         let modified: Date?
         let bytes: Int?
     }
 
-    private var images: [Key: NSImage] = [:]
+    var onPictures: (URL, BackgroundPictures) -> Void = { _, _ in }
+    private var made: [Key: BackgroundPictures] = [:]
     private var inFlight: Set<Key> = []
     private let queue = DispatchQueue(label: "backgrounds.thumbnails", qos: .utility)
 
-    func image(for url: URL) -> NSImage {
+    func image(for url: URL) -> NSImage { pictures(for: url)?.menu ?? Self.swatch }
+
+    func pictures(for url: URL) -> BackgroundPictures? {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let key = Key(path: url.path, modified: values?.contentModificationDate, bytes: values?.fileSize)
-        if let ready = images[key] { return ready }
+        if let ready = made[key] { return ready }
         if !inFlight.contains(key) {
             inFlight.insert(key)
             queue.async {
-                let cg = Self.render(url)
+                let pictures = BackgroundPictures(of: url)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         self.inFlight.remove(key)
-                        if let cg { self.images[key] = NSImage(cgImage: cg, size: Self.size) }
+                        guard let pictures else { return }
+                        self.made[key] = pictures
+                        self.onPictures(url, pictures)
                     }
                 }
             }
         }
-        return Self.swatch
-    }
-
-    private nonisolated static func render(_ url: URL) -> CGImage? {
-        let pixelW = Int(size.width * 2)
-        let pixelH = Int(size.height * 2)
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: pixelW * 4,
-              ] as CFDictionary)
-        else { return nil }
-        let w = CGFloat(decoded.width)
-        let h = CGFloat(decoded.height)
-        let target = CGFloat(16) / 9
-        let crop = w / h > target
-            ? CGRect(x: (w - h * target) / 2, y: 0, width: h * target, height: h)
-            : CGRect(x: 0, y: (h - w / target) / 2, width: w, height: w / target)
-        guard let cropped = decoded.cropping(to: crop.integral),
-              let context = CGContext(
-                  data: nil, width: pixelW, height: pixelH, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              )
-        else { return nil }
-        context.interpolationQuality = .high
-        let bounds = CGRect(x: 0, y: 0, width: pixelW, height: pixelH)
-        context.addPath(CGPath(roundedRect: bounds, cornerWidth: 6, cornerHeight: 6, transform: nil))
-        context.clip()
-        context.draw(cropped, in: bounds)
-        return context.makeImage()
+        return nil
     }
 
     private static let swatch: NSImage = {
-        NSImage(size: size, flipped: false) { rect in
+        NSImage(size: BackgroundPictures.menuSize, flipped: false) { rect in
             NSColor.quaternaryLabelColor.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
             return true

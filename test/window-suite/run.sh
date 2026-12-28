@@ -2,8 +2,9 @@
 # The pill, the setup window and choosing by pointing: test/window-suite/run.sh [tree]
 #   closing setup keeps a live take's pill and nothing else, the red button never
 #   frees the window setup reopens, and pointing lights, picks, photographs and ends
-#   as it should. AppKit's show, focus and hide calls and every ScreenCaptureKit call
-#   are replaced first, so nothing appears, focus never moves and no screen is read.
+#   as it should, with whatever its bar holds. AppKit's show, focus and hide calls and
+#   every ScreenCaptureKit call are replaced first, so nothing appears, focus never
+#   moves and no screen is read.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TREE="${1:-$(cd "$HERE/../.." && pwd)}"
@@ -13,6 +14,13 @@ trap 'rm -rf "$WORK"' EXIT
 if [[ -f "$SRC/Pointing.swift" ]]; then
   PICKER=("$HERE"/{picker,desk}.swift "$SRC"/{PickerController,PickerHighlight,PickerBarView,Pointing,WindowPicture,CaptureTarget}.swift)
   if [[ -f "$SRC/WindowRaiser.swift" ]]; then PICKER+=("$HERE/front.swift" "$SRC/WindowRaiser.swift"); else PICKER+=("$HERE/front-none.swift"); fi
+  if [[ -f "$SRC/BarShelf.swift" ]]; then
+    PICKER+=("$HERE"/{bar,bar-stubs,movie}.swift "$SRC"/{BarShelf,PickerLarger,Backgrounds,RecentRecordings}.swift "$TREE/cmd/recorder/Sizing.swift")
+    RECORDER_PADDING="$(sed -n 's/.*let padRatio: CGFloat = \([0-9.]*\).*/\1/p' "$TREE/cmd/recorder/Composer.swift")"
+    export RECORDER_PADDING
+  else
+    PICKER+=("$HERE/bar-none.swift")
+  fi
 else
   PICKER=("$HERE/picker-none.swift" "$SRC"/{PickerController,PickerView,Thumbnails,CaptureTarget}.swift)
 fi

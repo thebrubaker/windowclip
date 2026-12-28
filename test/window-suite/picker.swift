@@ -164,14 +164,20 @@ enum Seen: Equatable { case clear, dim, ring, ground, card(faint: Bool), picture
     panels().last { $0.frame.origin.x == screen.frame.minX && $0.frame.width == screen.frame.width && $0.contentView != nil }
 }
 
-@MainActor func seen(at p: CGPoint) -> Seen {
-    guard let screen = Fake.desktop.screen(at: p), let root = panel(over: screen)?.contentView?.subviews.first?.layer else { return .other("no panel") }
+/// Red, green, blue and alpha, or nil with no panel there.
+@MainActor func pixel(at p: CGPoint) -> [Int]? {
+    guard let screen = Fake.desktop.screen(at: p), let root = panel(over: screen)?.contentView?.subviews.first?.layer else { return nil }
     var pixel = [UInt8](repeating: 0, count: 4)
     let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     context.translateBy(x: -(p.x - screen.frame.minX), y: -(screen.frame.maxY - p.y))
     root.render(in: context)
-    let (r, g, b, a) = (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]), Int(pixel[3]))
+    return pixel.map(Int.init)
+}
+
+@MainActor func seen(at p: CGPoint) -> Seen {
+    guard let pixel = pixel(at: p) else { return .other("no panel") }
+    let (r, g, b, a) = (pixel[0], pixel[1], pixel[2], pixel[3])
     if a < 5 { return .clear }
     if a < 200, max(r, g, b) < 10 { return .dim }
     func near(_ x: Int, _ y: Int, _ z: Int) -> Bool { abs(r - x) < 9 && abs(g - y) < 9 && abs(b - z) < 9 }
@@ -194,21 +200,21 @@ enum Key: UInt16 { case esc = 53, enter = 36, tab = 48, right = 124, q = 12 }
         .compactMap { $0 as? CATextLayer }.filter { !$0.isHidden }.compactMap { $0.string as? String }
 }
 
-/// The bar as drawn, one pixel to a point.
+/// The bar with only its button, as drawn, one pixel to a point.
 @MainActor func drawnBar(isPointedAt: Bool) -> [UInt8] {
-    let w = Int(PickerBar.size.width), h = Int(PickerBar.size.height)
+    let w = 64, h = 64
     var pixels = [UInt8](repeating: 0, count: w * h * 4)
     let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let image = ImageRenderer(content: PickerBarView(isPointedAt: isPointedAt)).cgImage!
+    let image = ImageRenderer(content: squareBar(isPointedAt: isPointedAt)).cgImage!
     context.draw(image, in: CGRect(x: -PickerBarView.shadowMargin, y: -PickerBarView.shadowMargin, width: CGFloat(image.width), height: CGFloat(image.height)))
     return pixels
 }
 
 /// What those pixels cover, in points from the bar's top left.
 func extent(where chosen: (Int) -> Bool) -> CGRect {
-    let w = Int(PickerBar.size.width)
-    return (0..<(w * Int(PickerBar.size.height))).filter { chosen($0 * 4) }
+    let w = 64
+    return (0..<(w * w)).filter { chosen($0 * 4) }
         .reduce(CGRect.null) { $0.union(CGRect(x: $1 % w, y: $1 / w, width: 1, height: 1)) }
 }
 
@@ -423,6 +429,11 @@ func mouse(_ type: NSEvent.EventType) -> NSEvent {
     check("the one under the pointer is lit, with a ring", seen(at: corner(Fake.recipes)) == .picture(.red, faint: false)
               && seen(at: CGPoint(x: seat(Fake.recipes).minX - 1.5, y: seat(Fake.recipes).midY)) == .ring, "\(seen(at: corner(Fake.recipes)))")
     check("and the others aren't", seen(at: corner(Fake.editor)) == .picture(.red, faint: true))
+    func green(in window: CapturableWindow, from d: CGFloat) -> Int? { pixel(at: CGPoint(x: seat(window).minX + d, y: seat(window).midY))?[1] }
+    let edges = [Fake.editor, Fake.recipes].map { window in [0, 4].map { green(in: window, from: $0) ?? -1 } }
+    if hasSeatEdge {
+        check("each one that isn't lit has a faint line inside its edge", edges[0][0] > 20 && edges[0][1] < 5 && edges[1].allSatisfy { $0 < 5 }, "\(edges)")
+    }
     check("only its title shows", titles() == ["Recipes"], "\(titles())")
     desk.click(CGPoint(x: 20, y: 400))
     check("a click on the ground picks nothing", desk.picked.isEmpty && picker.isVisible)

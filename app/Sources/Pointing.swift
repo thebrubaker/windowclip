@@ -54,17 +54,117 @@ extension CGRect {
 
 }
 
-/// The bar at the bottom of the display the pointer is on. Its button records that whole display.
+/// What there is to offer on the bar. A part with nothing to offer isn't there.
+struct BarHoldings: Equatable {
+    var hasRecording = false
+    /// One background is no choice.
+    var backgrounds = 0
+}
+
+/// The bar at the bottom of the display the pointer is on: the last recording, the
+/// backgrounds, and a button that records that whole display.
 struct PickerBar: Equatable {
+    enum Part: Equatable {
+        case recording
+        case background(Int)
+        case screen
+    }
+
     let frame: CGRect
-    var button: CGRect { frame.insetBy(dx: (frame.width - Self.buttonSize) / 2, dy: (frame.height - Self.buttonSize) / 2) }
+    private(set) var recording: CGRect?
+    /// Where the backgrounds show. When there are more than fit they scroll sideways under it.
+    private(set) var strip: CGRect?
+    private(set) var splits: [CGRect] = []
+    let button: CGRect
+    let scrolled: CGFloat
+    let maxScroll: CGFloat
+    private let backgrounds: Int
 
-    static let size = CGSize(width: 64, height: 64)
+    static let padding: CGFloat = 10
+    static let gap: CGFloat = 12
     static let buttonSize: CGFloat = 44
+    static let recordingSize = CGSize(width: 99, height: 62)
+    static let tileSize = CGSize(width: 44, height: 28)
+    static let tileGap: CGFloat = 6
+    static let columnsShown = 4
+    /// The gap between the bar and the larger picture over it.
+    static let largerGap: CGFloat = 10
 
-    init(on screen: Desktop.Screen) {
-        let bottom = screen.visible.maxY - screen.visible.height * Theme.pillBottomFraction
-        frame = CGRect(origin: CGPoint(x: (screen.visible.midX - Self.size.width / 2).rounded(), y: (bottom - Self.size.height).rounded()), size: Self.size)
+    private static let step = CGSize(width: tileSize.width + tileGap, height: tileSize.height + tileGap)
+
+    init(on screen: Desktop.Screen, holding: BarHoldings = BarHoldings(), scrolled: CGFloat = 0) {
+        backgrounds = holding.backgrounds > 1 ? holding.backgrounds : 0
+        let columns = (backgrounds + 1) / 2
+        maxScroll = CGFloat(max(columns - Self.columnsShown, 0)) * Self.step.width
+        self.scrolled = min(max(scrolled, 0), maxScroll)
+
+        let stripWidth = CGFloat(min(columns, Self.columnsShown)) * Self.step.width - Self.tileGap
+        let holdsPictures = holding.hasRecording || backgrounds > 0
+        let inner = holdsPictures ? Self.recordingSize.height : Self.buttonSize
+        let widths = [holding.hasRecording ? Self.recordingSize.width : nil, backgrounds > 0 ? stripWidth : nil, Self.buttonSize].compactMap { $0 }
+        let split = Self.gap + 1 + Self.gap
+        let size = CGSize(width: widths.reduce(0, +) + CGFloat(widths.count - 1) * split + 2 * Self.padding, height: inner + 2 * Self.padding)
+        frame = CGRect(origin: CGPoint(x: (screen.visible.midX - size.width / 2).rounded(), y: (Self.bottom(on: screen) - size.height).rounded()), size: size)
+
+        var x = frame.minX + Self.padding
+        let top = frame.minY + Self.padding
+        if holding.hasRecording {
+            recording = CGRect(origin: CGPoint(x: x, y: top), size: Self.recordingSize)
+            x += Self.recordingSize.width + split
+        }
+        if backgrounds > 0 {
+            strip = CGRect(x: x, y: top, width: stripWidth, height: inner)
+            x += stripWidth + split
+        }
+        button = CGRect(x: x, y: top, width: Self.buttonSize, height: inner)
+        splits = [recording, strip].compactMap { $0 }.map {
+            CGRect(x: $0.maxX + Self.gap, y: frame.midY - 22, width: 1, height: 44)
+        }
+    }
+
+    private static func bottom(on screen: Desktop.Screen) -> CGFloat {
+        screen.visible.maxY - screen.visible.height * Theme.pillBottomFraction
+    }
+
+    /// The top of the bar at its tallest, whatever it holds now.
+    static func top(on screen: Desktop.Screen) -> CGFloat {
+        bottom(on: screen) - recordingSize.height - 2 * padding
+    }
+
+    /// Backgrounds that fit read along each row. More run down each column, so scrolling
+    /// brings them in order.
+    func tile(_ i: Int) -> CGRect {
+        guard let strip else { return .null }
+        let place = maxScroll > 0 ? (column: i / 2, row: i % 2) : (column: i % ((backgrounds + 1) / 2), row: i / ((backgrounds + 1) / 2))
+        return CGRect(origin: CGPoint(x: strip.minX - scrolled + CGFloat(place.column) * Self.step.width,
+                                      y: strip.minY + CGFloat(place.row) * Self.step.height), size: Self.tileSize)
+    }
+
+    func part(at p: CGPoint) -> Part? {
+        if button.contains(p) { return .screen }
+        if recording?.contains(p) == true { return .recording }
+        // The gaps between backgrounds belong to the nearest, so sweeping along them never lets go.
+        let half = Self.tileGap / 2
+        guard let strip, strip.insetBy(dx: -half, dy: -half).contains(p) else { return nil }
+        return (0..<backgrounds).first { tile($0).insetBy(dx: -half, dy: -half).contains(p) }.map(Part.background)
+    }
+
+    /// Where a larger picture of a part goes: over it, and between the ends of the bar.
+    func larger(_ size: CGSize, over part: Part) -> CGRect {
+        let middle: CGFloat
+        switch part {
+        case .recording: middle = recording?.midX ?? frame.midX
+        case let .background(i): middle = tile(i).midX
+        case .screen: middle = button.midX
+        }
+        let x = size.width > frame.width ? frame.midX - size.width / 2
+            : min(max(middle - size.width / 2, frame.minX), frame.maxX - size.width)
+        return CGRect(x: x, y: frame.minY - Self.largerGap - size.height, width: size.width, height: size.height)
+    }
+
+    /// The scroll that puts a background in the middle, as far as there is any.
+    static func scroll(toShow i: Int) -> CGFloat {
+        CGFloat(i / 2) * step.width + tileSize.width / 2 - (CGFloat(columnsShown) * step.width - tileGap) / 2
     }
 }
 
@@ -85,7 +185,7 @@ struct Spread: Equatable {
         var firstRow = 0
         seats = desktop.screens.flatMap { screen -> [Seat] in
             let area = CGRect(x: screen.visible.minX, y: screen.visible.minY,
-                              width: screen.visible.width, height: PickerBar(on: screen).frame.minY - screen.visible.minY)
+                              width: screen.visible.width, height: PickerBar.top(on: screen) - screen.visible.minY)
                 .insetBy(dx: Self.margin.width, dy: Self.margin.height)
             let rows = Self.rows(of: desktop.windows.filter { desktop.screen(of: $0) == screen }, in: area)
             defer { firstRow += rows.count }
@@ -140,28 +240,46 @@ struct Pointing {
     /// Windows are left alone and only displays light up, for Record Entire Screen….
     private(set) var screensOnly: Bool
     private(set) var spread: Spread?
+    /// Nil until it is known what the bar holds. There is no bar until then.
+    private(set) var holdings: BarHoldings?
+    private var scrolled: CGFloat = 0
     /// The seat the arrows chose, until the pointer moves away from where it was.
     private var chosen: (id: CGWindowID, from: CGPoint)?
 
     /// How far a hand drifts while its other one is on the keys, in points.
     static let slack: CGFloat = 12
 
-    init(desktop: Desktop, pointer: CGPoint, screensOnly: Bool = false) {
+    init(desktop: Desktop, pointer: CGPoint, screensOnly: Bool = false, holdings: BarHoldings? = BarHoldings()) {
         self.desktop = desktop
         self.pointer = pointer
         self.screensOnly = screensOnly
+        self.holdings = holdings
     }
 
-    var bar: PickerBar? { desktop.screen(at: pointer).map(PickerBar.init(on:)) }
+    var bar: PickerBar? {
+        guard let holdings, let screen = desktop.screen(at: pointer) else { return nil }
+        return PickerBar(on: screen, holding: holdings, scrolled: scrolled)
+    }
 
-    var isOnButton: Bool { chosen == nil && bar?.button.contains(pointer) == true }
+    var isOnBar: Bool { bar?.frame.contains(pointer) == true }
+
+    /// The part of the bar the pointer is on.
+    var part: PickerBar.Part? { chosen == nil ? bar?.part(at: pointer) : nil }
+
+    var isOnButton: Bool { part == .screen }
+
+    /// The front window on the display the bar is on.
+    var front: CapturableWindow? {
+        let here = desktop.screen(at: pointer)
+        return desktop.windows.first { desktop.screen(of: $0) == here }
+    }
 
     /// What a click would record. The bar covers what is under it, and the ground between
     /// spread windows is nothing. Bare desktop and the menu bar are the whole display.
     var lit: CaptureTarget? {
         if let chosen { return window(chosen.id).map(CaptureTarget.window) }
-        guard let screen = desktop.screen(at: pointer), let bar else { return nil }
-        if bar.frame.contains(pointer) { return isOnButton ? .display(screen.display) : nil }
+        guard let screen = desktop.screen(at: pointer) else { return nil }
+        if isOnBar { return isOnButton ? .display(screen.display) : nil }
         if let spread { return spread.seat(at: pointer).flatMap { window($0.window.id) }.map(CaptureTarget.window) }
         let inMenuBar = pointer.y < screen.visible.minY
         if !screensOnly, !inMenuBar, let window = desktop.windows.first(where: { $0.bounds.contains(pointer) }) {
@@ -171,6 +289,18 @@ struct Pointing {
     }
 
     private func window(_ id: CGWindowID) -> CapturableWindow? { desktop.windows.first { $0.id == id } }
+
+    /// The bar holds this now. The first time, the background in use is scrolled into view.
+    mutating func hold(_ now: BarHoldings, showing background: Int?) {
+        if holdings == nil, let background { scrolled = PickerBar.scroll(toShow: background) }
+        holdings = now
+        scrolled = bar?.scrolled ?? 0
+    }
+
+    mutating func scroll(by distance: CGFloat) {
+        guard isOnBar, let bar else { return }
+        scrolled = min(max(bar.scrolled + distance, 0), bar.maxScroll)
+    }
 
     mutating func onlyScreens() {
         screensOnly = true

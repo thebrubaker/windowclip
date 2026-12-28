@@ -21,3 +21,4 @@ func pointingCases() {}
 @MainActor func pickerCases() { print("  SKIP  choosing: this tree picks from a grid") }
 @MainActor func stallCase() {}
 @MainActor func stallChild() -> Never { finish() }
+@MainActor func barCases() {}

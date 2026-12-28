@@ -18,6 +18,7 @@ final class PickerOverlayView: NSView {
     var onPress: () -> Void = {}
     var onClick: () -> Void = {}
     var onCancel: () -> Void = {}
+    var onScroll: (NSEvent) -> Void = { _ in }
     private var pressed = false
 
     override var acceptsFirstResponder: Bool { true }
@@ -38,6 +39,7 @@ final class PickerOverlayView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {}
     override func rightMouseUp(with event: NSEvent) { onCancel() }
+    override func scrollWheel(with event: NSEvent) { onScroll(event) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 }
 
@@ -57,6 +59,10 @@ final class PickerController {
     var idleLimit: TimeInterval = 60
     /// Seconds the main thread may stop for while the panels are up.
     var stallLimit = 10
+    /// What the bar holds.
+    var shelf = BarShelf.shared
+    /// Seconds the bar waits to learn whether the last recording is still there. The dim never waits.
+    var shelfLimit: TimeInterval = 0.15
 
     private struct Overlay {
         let panel: PickerPanel
@@ -66,10 +72,12 @@ final class PickerController {
 
     private var overlays: [Overlay] = []
     private var pointing = Pointing(desktop: Desktop(windows: [], screens: []), pointer: .zero)
-    private var pressedOnButton = false
+    private var pressedOn: PickerBar.Part?
     private var opened = Desktop(windows: [], screens: [])
     private var shown: PickerScene?
     private var bar: NSHostingView<PickerBarView>?
+    private var contents = BarContents()
+    private let larger = PickerLarger()
 
     private var timer: Timer?
     private var stall: StallGuard?
@@ -77,10 +85,15 @@ final class PickerController {
     private var sleepObservers: [NSObjectProtocol] = []
     private var lastLook: TimeInterval = 0
     private var lastTouch: TimeInterval = 0
+    private var openedAt: TimeInterval = 0
 
     /// Pictures of the spread windows, taken as it opened and let go as it closes.
     private var photos: [CGWindowID: CGImage] = [:]
     private var photoTask: Task<Void, Never>?
+    /// The front window, photographed each time the pointer comes to the backgrounds.
+    private var front: PickerLarger.Shot?
+    private var frontIsReady = false
+    private var frontTask: Task<Void, Never>?
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -107,9 +120,11 @@ final class PickerController {
         guard !isVisible else { return }
         opened = look()
         guard !opened.screens.isEmpty else { return onCancel() }
-        pointing = Pointing(desktop: opened, pointer: pointer(), screensOnly: selectingScreens)
+        pointing = Pointing(desktop: opened, pointer: pointer(), screensOnly: selectingScreens, holdings: nil)
         lastLook = now
         lastTouch = now
+        openedAt = now
+        shelf.refresh()
         overlays = opened.screens.map(makeOverlay)
         draw(animated: false)
         for overlay in overlays { overlay.panel.orderFrontRegardless() }
@@ -140,6 +155,8 @@ final class PickerController {
         sleepObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         sleepObservers = []
         dropPhotos()
+        dropFront()
+        larger.show(nil, animated: false)
         for overlay in overlays {
             overlay.highlight.show(PickerScene(), animated: false)
             overlay.panel.orderOut(nil)
@@ -147,6 +164,7 @@ final class PickerController {
         overlays = []
         shown = nil
         bar = nil
+        contents = BarContents()
         if cancelled { onCancel() }
     }
 
@@ -177,6 +195,7 @@ final class PickerController {
         view.onPress = { [weak self] in self?.press() }
         view.onClick = { [weak self] in self?.release() }
         view.onCancel = { [weak self] in self?.end("right click") }
+        view.onScroll = { [weak self] in self?.scroll($0) }
         let drawing = NSView(frame: view.bounds)
         drawing.layer = highlight.root
         drawing.wantsLayer = true
@@ -222,17 +241,32 @@ final class PickerController {
     }
 
     private func draw(animated: Bool = true) {
+        stock()
         let scene = pointing.scene(photos: photos)
         if scene != shown {
             shown = scene
             for overlay in overlays { overlay.highlight.show(scene, animated: animated) }
         }
         drawBar()
+        drawLarger(animated: animated)
+    }
+
+    /// Takes what the shelf has. The bar never changes shape under the pointer.
+    private func stock() {
+        let now = shelf.contents
+        if pointing.holdings == nil {
+            guard !shelf.isLooking || self.now - openedAt > shelfLimit else { return }
+        } else if pointing.holdings != now.holdings, pointing.isOnBar {
+            return
+        }
+        guard now != contents || pointing.holdings == nil else { return }
+        contents = now
+        pointing.hold(now.holdings, showing: now.selectedIndex)
     }
 
     private func drawBar() {
         guard let layout = pointing.bar, let overlay = overlayUnderPointer, let view = overlay.panel.contentView else { return }
-        let content = PickerBarView(isPointedAt: pointing.isOnButton)
+        let content = PickerBarView(bar: layout, contents: contents, pointedAt: pointing.part)
         if bar?.superview === view, bar?.rootView == content { return }
         let host = bar ?? NSHostingView(rootView: content)
         host.rootView = content
@@ -241,6 +275,51 @@ final class PickerController {
         let f = layout.frame, screen = overlay.screen.frame
         host.frame = CGRect(x: f.minX - screen.minX, y: screen.maxY - f.maxY, width: f.width, height: f.height)
             .insetBy(dx: -PickerBarView.shadowMargin, dy: -PickerBarView.shadowMargin)
+    }
+
+    private func drawLarger(animated: Bool) {
+        if case .background? = pointing.part { photographFront() } else { dropFront() }
+        guard let (subject, place) = pointing.larger(contents, front: frontIsReady ? front : nil), let overlay = overlayUnderPointer else {
+            return larger.show(nil, animated: animated)
+        }
+        let screen = overlay.screen.frame
+        larger.show(subject, at: CGRect(x: place.minX - screen.minX, y: screen.maxY - place.maxY, width: place.width, height: place.height),
+                    on: overlay.highlight.root, scale: overlay.screen.scale, animated: animated)
+    }
+
+    /// Taken as the pointer comes to the backgrounds, and again if another window is in
+    /// front by then. One that can't be taken is left to its card.
+    private func photographFront() {
+        let window = pointing.front
+        guard window?.id != front?.window.id || window?.bounds.size != front?.window.bounds.size else { return }
+        dropFront()
+        guard let window else { return }
+        front = .init(window: window)
+        let size = PickerLarger.place(window.bounds.size, in: PickerLarger.size(of: .take(background: nil, window: nil))).size
+        let scale = overlayUnderPointer?.screen.scale ?? 2
+        frontTask = Task { [weak self] in
+            var picture: CGImage?
+            await WindowCamera.photograph([(window.id, CGSize(width: size.width * scale, height: size.height * scale))]) { picture = $1 }
+            guard let self, !Task.isCancelled else { return }
+            front?.picture = picture
+            frontIsReady = true
+            draw()
+        }
+    }
+
+    private func dropFront() {
+        frontTask?.cancel()
+        frontTask = nil
+        front = nil
+        frontIsReady = false
+    }
+
+    private func scroll(_ event: NSEvent) {
+        lastTouch = now
+        let (x, y) = (event.scrollingDeltaX, event.scrollingDeltaY)
+        let distance = abs(x) > abs(y) ? x : y
+        pointing.scroll(by: -distance * (event.hasPreciseScrollingDeltas ? 1 : 25))
+        draw()
     }
 
     // MARK: - Spreading the windows out
@@ -276,14 +355,27 @@ final class PickerController {
     private func press() {
         lastTouch = now
         pointing.press(at: pointer())
-        pressedOnButton = pointing.isOnButton
+        pressedOn = pointing.part
         draw()
     }
 
     private func release() {
         pointing.move(to: pointer())
-        guard pointing.isOnButton == pressedOnButton else { return draw() }
-        pick()
+        guard pointing.part == pressedOn else { return draw() }
+        switch pointing.part {
+        case .recording?: showRecording()
+        case let .background(i)?:
+            shelf.choose(contents.backgrounds[i].id)
+            draw()
+        case .screen?, nil: pick()
+        }
+    }
+
+    /// Finder comes forward, so choosing is over.
+    private func showRecording() {
+        guard let url = contents.recording?.url else { return }
+        end("showing the last recording")
+        shelf.reveal(url)
     }
 
     /// Records what was lit, or nothing: if it has gone since, what is there now lights up instead.

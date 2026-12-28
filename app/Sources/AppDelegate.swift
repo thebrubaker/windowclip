@@ -202,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watchFrontApp(session: session, identity: identity)
 
         installStatusItem()
-        Backgrounds.shared.warmThumbnails()
+        BarShelf.shared.refresh()
         startControlServer(session: session)
         session.stateFile = StateFile(app: { [weak self] in self?.selfReport() ?? [:] })
         note(identity.registersHotkeys ? "ready — ⌥⌘R to record" : "ready")

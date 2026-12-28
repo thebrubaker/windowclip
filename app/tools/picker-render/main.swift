@@ -1,13 +1,18 @@
-// Draws the shipping highlight, spread and bar over a made-up desktop: no panel, no
-// app, no screen capture. Usage: picker-render <out-dir>
+// Draws the shipping highlight, spread, bar and larger picture over a made-up desktop:
+// no panel, no app, no screen capture. Usage: picker-render <out-dir> [<folder>]
+//
+// The folder, laid out as the app's own (Backgrounds/, background.json, default.jpg),
+// gives the bar real backgrounds. Without it they are made-up colours.
 
 import AppKit
 import ImageIO
+import Metal
+import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 let scale: CGFloat = 2
-guard CommandLine.arguments.count == 2 else { print("usage: picker-render <out-dir>"); exit(64) }
+guard [2, 3].contains(CommandLine.arguments.count) else { print("usage: picker-render <out-dir> [<folder>]"); exit(64) }
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 _ = NSApplication.shared
@@ -66,8 +71,9 @@ func canvas(_ size: CGSize) -> CGContext {
     return context
 }
 
-@MainActor func draw(_ slug: String, _ pointing: Pointing, pictures: Bool = true) {
-    let photos = Dictionary(uniqueKeysWithValues: pointing.desktop.windows.map { ($0.id, picture(of: $0)) })
+@MainActor func draw(_ slug: String, _ pointing: Pointing, _ contents: BarContents = BarContents(), pictures: Bool = true,
+                     of photograph: @MainActor (CapturableWindow) -> CGImage = picture(of:)) {
+    let photos = Dictionary(uniqueKeysWithValues: pointing.desktop.windows.map { ($0.id, photograph($0)) })
     let all = pointing.desktop.screens.reduce(CGRect.null) { $0.union($1.frame) }
     let context = canvas(all.size)
     let scene = pointing.scene(photos: pictures ? photos : [:])
@@ -92,11 +98,14 @@ func canvas(_ size: CGSize) -> CGContext {
 
         let highlight = PickerHighlight(screen: screen)
         highlight.show(scene, animated: false)
-        highlight.root.render(in: context)
+        let larger = PickerLarger()
+        if screen.frame.contains(pointing.pointer),
+           let (subject, place) = pointing.larger(contents, front: pointing.front.map { .init(window: $0, picture: photos[$0.id]) }) {
+            larger.show(subject, at: flipped(place), on: highlight.root, scale: scale, animated: false)
+        }
+        context.draw(drawn(highlight.root), in: CGRect(origin: .zero, size: screen.frame.size))
         if let bar = pointing.bar, screen.frame.contains(pointing.pointer) {
-            let renderer = ImageRenderer(content: PickerBarView(isPointedAt: pointing.isOnButton))
-            renderer.scale = scale
-            context.draw(renderer.cgImage!, in: flipped(bar.frame).insetBy(dx: -PickerBarView.shadowMargin, dy: -PickerBarView.shadowMargin))
+            draw(PickerBarView(bar: bar, contents: contents, pointedAt: pointing.part), at: flipped(bar.frame), in: context)
         }
         if screen.frame.contains(pointing.pointer) {
             let cursor = NSCursor.arrow
@@ -107,9 +116,56 @@ func canvas(_ size: CGSize) -> CGContext {
         }
         context.restoreGState()
     }
+    write(context.makeImage()!, slug)
+}
+
+/// A layer as Core Animation puts it on a screen. `CALayer.render(in:)` draws shadows too
+/// sharp at anything but 1x.
+@MainActor func drawn(_ layer: CALayer) -> CGImage {
+    let size = CGSize(width: layer.bounds.width * scale, height: layer.bounds.height * scale)
+    let kind = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: Int(size.width), height: Int(size.height), mipmapped: false)
+    kind.usage = [.renderTarget, .shaderRead]
+    kind.storageMode = .shared
+    let device = MTLCreateSystemDefaultDevice()!, texture = device.makeTexture(descriptor: kind)!
+    let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+    let renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: sRGB])
+    let page = CALayer()
+    page.frame = CGRect(origin: .zero, size: size)
+    layer.removeFromSuperlayer()
+    layer.anchorPoint = .zero
+    layer.position = .zero
+    layer.transform = CATransform3DMakeScale(scale, scale, 1)
+    page.addSublayer(layer)
+    renderer.layer = page
+    renderer.bounds = page.bounds
+    CATransaction.flush()
+    renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+    renderer.addUpdate(page.bounds)
+    renderer.render()
+    renderer.endFrame()
+    let wait = device.makeCommandQueue()!.makeCommandBuffer()!
+    wait.commit()
+    wait.waitUntilCompleted()
+    let width = Int(size.width), height = Int(size.height)
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: sRGB,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+    // Its first row is the bottom one.
+    for y in 0..<height {
+        texture.getBytes(context.data! + (height - 1 - y) * width * 4, bytesPerRow: width * 4, from: MTLRegionMake2D(0, y, width, 1), mipmapLevel: 0)
+    }
+    return context.makeImage()!
+}
+
+@MainActor func draw(_ view: PickerBarView, at frame: CGRect, in context: CGContext) {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = scale
+    context.draw(renderer.cgImage!, in: frame.insetBy(dx: -PickerBarView.shadowMargin, dy: -PickerBarView.shadowMargin))
+}
+
+func write(_ image: CGImage, _ slug: String) {
     let file = out.appendingPathComponent("\(slug).png")
     let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    CGImageDestinationAddImage(destination, image, nil)
     guard CGImageDestinationFinalize(destination) else { print("could not write \(file.path)"); exit(1) }
     print(file.path)
 }
@@ -144,4 +200,5 @@ MainActor.assumeIsolated {
     draw("5E-spread", spread(many(11), over: 5))
     draw("5F-spread-of-29", spread(many(29), over: 14))
     draw("5G-two-displays", Pointing(desktop: two, pointer: CGPoint(x: 2000, y: 420)))
+    drawBar()
 }

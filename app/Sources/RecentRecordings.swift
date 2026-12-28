@@ -32,6 +32,7 @@ final class RecentRecordings {
     private let storeURL: URL
 
     private(set) var entries: [Entry] = []
+    var onRecord: () -> Void = {}
 
     init(storeURL: URL = RecentRecordings.defaultStoreURL) {
         self.storeURL = storeURL
@@ -63,6 +64,7 @@ final class RecentRecordings {
         entries.insert(Entry(url: path, savedAt: date), at: 0)
         if entries.count > limit { entries.removeSubrange(limit...) }
         save()
+        onRecord()
     }
 
     /// Middle truncation, not tail: recordings are named `<slug>-<timestamp>.mp4`

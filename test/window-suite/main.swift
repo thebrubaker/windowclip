@@ -141,6 +141,7 @@ MainActor.assumeIsolated {
     redButton()
     pointingCases()
     pickerCases()
+    barCases()
     frontCases()
     stallCase()
 }

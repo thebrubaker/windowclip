@@ -183,11 +183,14 @@ private final class SeatLayer {
     private let icon = CALayer()
     private let picture = CALayer()
     private let veil = CAShapeLayer()
+    /// A dark window has no edge of its own on the dark ground.
+    private let edge = CAShapeLayer()
     private let ring = CAShapeLayer()
 
     init(_ seat: PickerScene.Seat, at place: CGRect, corner: CGFloat, scale: CGFloat) {
         root.frame = place
-        let shape = rounded(root.bounds, corner * place.height / max(seat.window.bounds.height, 1))
+        let round = corner * place.height / max(seat.window.bounds.height, 1)
+        let shape = rounded(root.bounds, round)
         root.shadowPath = shape
         root.shadowOpacity = 0.45
         root.shadowRadius = 25
@@ -203,15 +206,20 @@ private final class SeatLayer {
         picture.contentsGravity = .resize
         veil.path = shape
         veil.fillColor = NSColor.black.withAlphaComponent(0.45).cgColor
-        ring.path = rounded(root.bounds, corner * place.height / max(seat.window.bounds.height, 1), outsetBy: PickerHighlight.ringWidth / 2)
+        edge.path = rounded(root.bounds, round, outsetBy: -0.5)
+        edge.fillColor = nil
+        edge.strokeColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        edge.lineWidth = 1
+        ring.path = rounded(root.bounds, round, outsetBy: PickerHighlight.ringWidth / 2)
         ring.fillColor = nil
         ring.strokeColor = NSColor(Theme.pickerAccent).cgColor
         ring.lineWidth = PickerHighlight.ringWidth
-        for layer in [card, icon, picture, veil, ring] { root.addSublayer(layer) }
+        for layer in [card, icon, picture, veil, edge, ring] { root.addSublayer(layer) }
     }
 
     func show(_ seat: PickerScene.Seat, animated: Bool) {
         veil.isHidden = seat.isLit
+        edge.isHidden = seat.isLit
         ring.isHidden = !seat.isLit
         let hadPicture = picture.contents != nil
         picture.contents = seat.picture

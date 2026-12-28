@@ -200,9 +200,11 @@ touches a file that was already at that path.
 
 | Step | What you see |
 |------|--------------|
-| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom has a button for the whole screen |
+| `⌥⌘R` | Every display dims except the window under the pointer, which gets a ring. A small bar at the bottom holds your last recording, your backgrounds and a button for the whole screen. A part with nothing to offer isn't there |
 | Move the pointer | The light follows it. Over bare desktop or the menu bar, the whole display lights up |
 | Click or `↩` | Records what is lit, and brings a window to the front with the keyboard. The click never reaches the app beneath |
+| Point at the last recording | It plays above the bar, without sound. A click shows it in Finder |
+| Point at a background | The window in front, set on that background. A click chooses it for every recording after, and choosing a window goes on. Scroll sideways when there are more than fit |
 | `⇥` | Every window spreads out side by side, so one hidden behind others can be picked. `⇥` again puts them back |
 | `←→↑↓` | Move from window to window while they are spread out |
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
@@ -580,7 +582,7 @@ echo '{"command":"escape"}' | nc -U "$SOCK"
 
 ## Changing the background
 
-Pick one from the menu bar menu: **Background ▸**. Every recording after that uses it, whether it was started from the hotkey, the menu, the CLI or an agent, until you pick another. The default is the Big Sur Color Day wallpaper shipped in `assets/big-sur-graphic.jpg`.
+Pick one from the menu bar menu, **Background ▸**, or from the bar that `⌥⌘R` opens. Every recording after that uses it, whether it was started from the hotkey, the menu, the CLI or an agent, until you pick another. The default is the Big Sur Color Day wallpaper shipped in `assets/big-sur-graphic.jpg`.
 
 Your saved backgrounds are image files in `~/Library/Application Support/Windowclip/Backgrounds/`. Add one with **Background ▸ Add Background…** (it copies the file in), or drop files into the folder from Finder (**Show Backgrounds Folder**). Each subfolder becomes a titled group in the menu, which keeps a long list scannable, for example one folder per brand. Delete a file in Finder to remove it.
 
