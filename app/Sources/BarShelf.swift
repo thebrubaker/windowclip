@@ -16,6 +16,8 @@ final class BarShelf {
     private(set) var isLooking = false
 
     var reveal: (URL) -> Void = { revealInFinder($0) }
+    /// The last recording's small picture, or nil when it gives none.
+    var onPicture: (CGImage?, URL) -> Void = { _, _ in }
 
     private let backgrounds: Backgrounds
     private let recents: RecentRecordings
@@ -68,7 +70,7 @@ final class BarShelf {
     private func show(_ url: URL, _ stamp: RecentRecordings.Stamp) {
         if let pictured, pictured.stamp == stamp {
             contents.recording = pictured.recording
-            return
+            return onPicture(pictured.recording.small, url)
         }
         contents.recording = BarContents.Recording(url: url)
         guard picturing != stamp else { return }
@@ -77,13 +79,15 @@ final class BarShelf {
             let recording = await Self.picture(url)
             if picturing == stamp { picturing = nil }
             pictured = (stamp, recording)
-            if contents.recording?.url == url { contents.recording = recording }
+            guard contents.recording?.url == url else { return }
+            contents.recording = recording
+            onPicture(recording.small, url)
         }
     }
 
     /// The file may be no video, or one that won't open. It is still his last recording,
     /// so it stays, without a picture.
-    private nonisolated static func picture(_ url: URL) async -> BarContents.Recording {
+    nonisolated static func picture(_ url: URL) async -> BarContents.Recording {
         var recording = BarContents.Recording(url: url)
         let asset = AVURLAsset(url: url)
         do {

@@ -1,8 +1,8 @@
-// RecordingDrag: the last recording's file, carried out of the picker's bar to whatever
-// takes files.
+// RecordingDrag: a recording's file, carried out of the picker's bar or the saved pill to
+// whatever takes files.
 //
-// AppKit runs a drag from the window it began in, so the panel can't go until the drag is
-// over. It turns clear and lets everything through instead, as if it had gone.
+// AppKit runs a drag from the window it began in, so a panel can't go until the drag is over.
+// Whoever has the panel sees to that.
 
 import AppKit
 
@@ -11,13 +11,18 @@ final class RecordingDrag: NSObject, NSDraggingSource {
     /// Points the pointer moves with the button down before a click is a drag.
     static let threshold: CGFloat = 4
 
-    private let panel: NSPanel
-    private var hasBegun = false
+    private(set) var hasBegun = false
+    private var hasEnded = false
+    private weak var session: NSDraggingSession?
     private let onBegin: () -> Void
-    private let onEnd: () -> Void
+    private let onEnd: (_ wasTaken: Bool) -> Void
 
-    init(from panel: NSPanel, onBegin: @escaping () -> Void, onEnd: @escaping () -> Void) {
-        self.panel = panel
+    /// Whether what nothing takes goes back to where it was picked up.
+    var slidesBack = false {
+        didSet { session?.animatesToStartingPositionsOnCancelOrFail = slidesBack }
+    }
+
+    init(onBegin: @escaping () -> Void, onEnd: @escaping (_ wasTaken: Bool) -> Void) {
         self.onBegin = onBegin
         self.onEnd = onEnd
     }
@@ -27,8 +32,8 @@ final class RecordingDrag: NSObject, NSDraggingSource {
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)
         item.setDraggingFrame(frame.insetBy(dx: -Self.shadowMargin, dy: -Self.shadowMargin), contents: Self.image(of: picture, size: frame.size))
         let session = view.beginDraggingSession(with: [item], event: event, source: self)
-        // The bar it would slide back to has gone.
-        session.animatesToStartingPositionsOnCancelOrFail = false
+        session.animatesToStartingPositionsOnCancelOrFail = slidesBack
+        self.session = session
     }
 
     /// Only ever a copy. Offered a move, Finder would take the recording from where it is,
@@ -39,27 +44,23 @@ final class RecordingDrag: NSObject, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
         hasBegun = true
-        panel.alphaValue = 0
-        panel.ignoresMouseEvents = true
         onBegin()
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        note("dragging the last recording out: \(operation.isEmpty ? "nothing took it" : "taken")")
-        end()
+        note("dragging a recording out: \(operation.isEmpty ? "nothing took it" : "taken")")
+        end(wasTaken: !operation.isEmpty)
     }
 
-    func end() {
-        if hasBegun { panel.orderOut(nil) }
-        onEnd()
+    func end(wasTaken: Bool = false) {
+        guard !hasEnded else { return }
+        hasEnded = true
+        onEnd(wasTaken)
     }
-
-    /// True once the panel is clear and in nobody's way, until the drag ends.
-    func holds(_ other: NSPanel) -> Bool { hasBegun && other === panel }
 
     static let shadowMargin: CGFloat = 40
 
-    /// The bar's picture, lifted off it. A bitmap at 2x like the picture, because a shadow
+    /// The recording's picture, lifted. A bitmap at 2x like the picture, because a shadow
     /// isn't scaled with what it is drawn in.
     static func image(of picture: CGImage?, size: CGSize) -> NSImage? {
         let whole = CGSize(width: size.width + shadowMargin * 2, height: size.height + shadowMargin * 2)

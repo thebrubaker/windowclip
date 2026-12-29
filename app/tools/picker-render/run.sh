@@ -10,7 +10,7 @@ BIN="$(mktemp -d)"
 trap 'rm -rf "$BIN"' EXIT
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
-  "$HERE"/{main,bar,film}.swift "$SRC"/{PillController,PillView,PillMic,MicSegment,MicPriority,KbdChip,PickerExit}.swift \
+  "$HERE"/{main,bar,film,carry}.swift "$SRC"/{PillController,PillView,PillMic,MicSegment,MicPriority,KbdChip,PickerExit}.swift \
   "$SRC"/{Pointing,PickerHighlight,PickerBarView,PickerLarger,RecordingDrag,Backgrounds,CaptureTarget,WindowEnumerator,Theme}.swift \
   -o "$BIN/picker-render"
 "$BIN/picker-render" "$OUT" ${2:+"$2"}

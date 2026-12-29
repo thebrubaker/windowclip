@@ -30,6 +30,14 @@ enum PillState: Equatable {
     }
 }
 
+/// A saved take's first frame, which is made while its pill comes up.
+enum SavedPicture {
+    case coming
+    case here(CGImage)
+    /// The file gave none.
+    case none
+}
+
 func formatClock(_ seconds: TimeInterval) -> String {
     let total = max(0, Int(seconds.rounded(.down)))
     return String(format: "%d:%02d", total / 60, total % 60)
@@ -56,12 +64,18 @@ struct PillView: View {
     /// Quick takes only: the recorder's mic, shown beside the clock while recording.
     var mic: PillMic? = nil
     var escapeArmed = false
+    /// Plain takes only, once saved: the file, to pick up.
+    var picture = SavedPicture.none
+    var isPointedAt = false
+    var isCarried = false
     var onStop: () -> Void = {}
     /// Reveal the finished file in Finder, selected and ready to drag.
     var onReveal: (URL) -> Void = { _ in }
     /// Pointer entered/left the pill body. The session uses this to hold the
     /// auto-fade open while the user is reaching for the filename.
     var onHoverChanged: (Bool) -> Void = { _ in }
+    /// Where a click shows the file in Finder, from the view's top left.
+    var onRevealPlaces: ([CGRect]) -> Void = { _ in }
 
     /// "Claude · " in the agent accent, or nothing at all for a human session.
     private var attribution: Text {
@@ -118,7 +132,7 @@ struct PillView: View {
                 }
 
             case let .saved(url, duration):
-                SavedCheck()
+                SavedPictureView(picture: picture, isPointedAt: isPointedAt || forceHover, isCarried: isCarried)
                 SavedLabel(
                     url: url,
                     duration: duration,
@@ -201,6 +215,7 @@ struct PillView: View {
         // click-through, so treating it as "on the pill" would hold the fade open
         // from a pointer that isn't really there.
         .onHover { onHoverChanged($0) }
+        .onPreferenceChange(RevealPlaces.self) { onRevealPlaces($0) }
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
         .padding(Theme.pillShadowMargin)
@@ -345,6 +360,7 @@ private struct SavedLabel: View {
                 .padding(.vertical, 4)
                 .padding(.horizontal, 2)
                 .contentShape(Rectangle())
+                .revealsFile()
                 .onHover { hovering in
                     self.hovering = hovering
                     if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
@@ -406,6 +422,68 @@ private struct FadedName: View {
                     endPoint: .trailing
                 )
             }
+    }
+}
+
+/// The recording itself, where a quick take has its check. Only one thing ever comes here:
+/// its first frame, or the check when there is none.
+private struct SavedPictureView: View {
+    let picture: SavedPicture
+    let isPointedAt: Bool
+    let isCarried: Bool
+
+    private static let size = CGSize(width: 42, height: 26)
+    private static let corner: CGFloat = 6
+    /// A picture this tall sits closer to the capsule's round end than a check does.
+    private static let outset: CGFloat = 6
+
+    var body: some View {
+        ZStack {
+            switch picture {
+            case .coming: Color.clear
+            case let .here(image): frame(image).transition(.opacity)
+            case .none: SavedCheck().transition(.opacity)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .animation(.easeOut(duration: 0.2), value: hasCome)
+        .pillRowItem()
+        .revealsFile()
+        .padding(.leading, -Self.outset)
+    }
+
+    private var hasCome: Bool { if case .coming = picture { false } else { true } }
+
+    private func frame(_ image: CGImage) -> some View {
+        ZStack {
+            Theme.kbdFill
+            Image(decorative: image, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                .opacity(isCarried ? 0 : 1)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .clipShape(shape(Self.corner))
+        .overlay {
+            // The ring the picker's bar has.
+            if isPointedAt, !isCarried {
+                shape(Self.corner + 1.5).strokeBorder(.white, lineWidth: 1.5).padding(-1.5)
+            } else {
+                shape(Self.corner + 1).strokeBorder(Color.white.opacity(0.16), lineWidth: 1).padding(-1)
+            }
+        }
+    }
+
+    private func shape(_ corner: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: corner, style: .continuous) }
+}
+
+private struct RevealPlaces: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+private extension View {
+    /// A click here shows the file in Finder.
+    func revealsFile() -> some View {
+        background(GeometryReader { Color.clear.preference(key: RevealPlaces.self, value: [$0.frame(in: .global)]) })
     }
 }
 

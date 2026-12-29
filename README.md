@@ -215,14 +215,16 @@ touches a file that was already at that path.
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
 | — | The bar shrinks into a pill, which counts down **3 · 2 · 1** and names the app. With Reduce Motion on, the pill takes its place at once |
 | — | Same pill flips to recording: red dot, elapsed time, **Stop** |
-| Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill flashes `Saved ✓ <file> · <duration>`, fades |
-| Click the filename | Reveals the recording in Finder, selected and ready to drag |
+| Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill shows the recording's first frame and `Saved <file> · <duration>`, fades |
+| Click the picture or the filename | Reveals the recording in Finder, selected and ready to drag |
+| Drag from the saved pill | Drops a copy of the file into any window that takes files. The recording stays where it is |
 
 Output lands at `~/Desktop/recording-<timestamp>.mp4`.
 
-The saved pill fades after ~4s, but **hovering it stops the clock** — including
-catching a fade that has already started — so the click target can't disappear
-while you're reaching for it. Moving off restarts the timer.
+The saved pill fades after ~4s, but **hovering it stops the clock**, so the click
+target can't disappear while you're reaching for it. Moving off restarts the
+timer. It never goes while you are dragging the file: once something takes it the
+pill fades, and if nothing does the pill stays for another ~4s.
 
 `esc` cancels at any point. Cancelling the countdown writes nothing at all;
 cancelling a recording stops the recorder and deletes the partial file.

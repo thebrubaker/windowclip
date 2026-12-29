@@ -56,9 +56,9 @@ else
   FRONT_CASE+=("$HERE/a/access-case-none.swift")
 fi
 if [[ -f "$SRC/PickerExit.swift" ]]; then
-  FRONT_CASE+=("$HERE/a/exit-case.swift")
+  FRONT_CASE+=("$HERE"/a/{exit,linger}-case.swift)
 else
-  FRONT_CASE+=("$HERE/a/exit-case-none.swift")
+  FRONT_CASE+=("$HERE"/a/{exit,linger}-case-none.swift)
 fi
 if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")

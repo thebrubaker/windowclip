@@ -21,13 +21,14 @@ if [[ -f "$SRC/Pointing.swift" ]]; then
   if [[ -f "$SRC/BarShelf.swift" ]]; then
     PICKER+=("$HERE"/{bar,bar-stubs,movie}.swift "$SRC"/{BarShelf,PickerLarger,Backgrounds,RecentRecordings}.swift "$TREE/cmd/recorder/Sizing.swift")
     if [[ -f "$SRC/RecordingDrag.swift" ]]; then PICKER+=("$HERE/drag.swift" "$SRC/RecordingDrag.swift"); else PICKER+=("$HERE/drag-none.swift"); fi
+    if grep -q onLetGo "$SRC/PillController.swift"; then PICKER+=("$HERE/carry.swift"); else PICKER+=("$HERE/carry-none.swift"); fi
     RECORDER_PADDING="$(sed -n 's/.*let padRatio: CGFloat = \([0-9.]*\).*/\1/p' "$TREE/cmd/recorder/Composer.swift")"
     export RECORDER_PADDING
   else
-    PICKER+=("$HERE/bar-none.swift")
+    PICKER+=("$HERE"/{bar-none,carry-none}.swift)
   fi
 else
-  PICKER=("$HERE/picker-none.swift" "$SRC"/{PickerController,PickerView,Thumbnails,CaptureTarget}.swift)
+  PICKER=("$HERE"/{picker-none,carry-none}.swift "$SRC"/{PickerController,PickerView,Thumbnails,CaptureTarget}.swift)
 fi
 if [[ -f "$SRC/StatusIcon.swift" ]]; then
   "$TREE/app/identity.sh" swift > "$WORK/IdentityTable.swift"

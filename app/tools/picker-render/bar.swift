@@ -102,8 +102,11 @@ private struct MadeUpWindow: View {
     }
 }
 
-/// A made-up window that takes files, with one over its field.
-private struct TakesFiles: View {
+/// A made-up window that takes files.
+struct TakesFiles: View {
+    /// One is over its field.
+    var isOver = true
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.white
@@ -116,7 +119,7 @@ private struct TakesFiles: View {
                 Capsule().fill(said.3 ? Color(red: 0.04, green: 0.52, blue: 1) : .black.opacity(0.08))
                     .frame(width: CGFloat(said.2), height: 24).offset(x: CGFloat(said.0), y: CGFloat(said.1))
             }
-            Capsule().strokeBorder(Color(red: 0.04, green: 0.52, blue: 1), lineWidth: 2).frame(width: 290, height: 28).offset(x: 154, y: 288)
+            Capsule().strokeBorder(isOver ? Color(red: 0.04, green: 0.52, blue: 1) : .black.opacity(0.18), lineWidth: isOver ? 2 : 1).frame(width: 290, height: 28).offset(x: 154, y: 288)
         }
         .frame(width: 460, height: 330, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -202,4 +205,5 @@ private struct TakesFiles: View {
     }
     write(context.makeImage()!, "4F-bar-from-square-to-full")
     drawFilm(contents, picked: chartPicture, over: codePicture)
+    drawCarry(contents.recording!.small!)
 }

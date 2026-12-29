@@ -40,12 +40,22 @@ final class PillPanel: NSPanel {
 /// for whatever is behind the pill, so hits outside the capsule fall through.
 final class PillContainerView: NSView {
     var interactiveInset: CGFloat = Theme.pillShadowMargin
+    /// Takes every press itself while this is set. SwiftUI has no way to begin a drag that
+    /// says when it ends.
+    var onPress: ((NSEvent) -> Void)?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let inner = bounds.insetBy(dx: interactiveInset, dy: interactiveInset)
         guard inner.contains(convert(point, from: superview)) else { return nil }
-        return super.hitTest(point)
+        return onPress == nil ? super.hitTest(point) : self
     }
+
+    /// The panel is never key, so every click on it is a first one.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onPress != nil }
+
+    override func mouseDown(with event: NSEvent) { onPress?(event) ?? super.mouseDown(with: event) }
+    override func mouseDragged(with event: NSEvent) { onPress?(event) ?? super.mouseDragged(with: event) }
+    override func mouseUp(with event: NSEvent) { onPress?(event) ?? super.mouseUp(with: event) }
 }
 
 @MainActor
@@ -59,6 +69,8 @@ final class PillController {
     var onStop: () -> Void = {}
     var onReveal: (URL) -> Void = { _ in }
     var onHoverChanged: (Bool) -> Void = { _ in }
+    /// A press on the saved pill has ended, and whether something took what it carried.
+    var onLetGo: (_ wasTaken: Bool) -> Void = { _ in }
 
     /// Set before `show` — decides whether the pill wears its agent treatment.
     var source: SessionSource = .human
@@ -88,6 +100,28 @@ final class PillController {
     /// Invalidates in-flight fades. Without it, a fade that gets cancelled
     /// mid-flight still runs its completion handler and hides the pill.
     private var fadeToken = 0
+    private var isFading = false
+
+    /// A press on the saved pill, until it is let go or what it carries is dropped.
+    private struct Press {
+        let start: NSPoint
+        /// The second half of a double click, which may have begun on Stop.
+        let isSecond: Bool
+        var hasMoved = false
+    }
+    private var press: Press?
+    /// Until AppKit says it is over, whatever the pill shows by then.
+    private var drag: RecordingDrag?
+    private var isCarried = false
+    /// Out of the way, and only there for the drag that began in it.
+    private var isClear = false
+    /// The session has let the pill go, and a press caught it.
+    private var isCaught = false
+    private var isPointedAt = false
+    private var pictured: (file: URL, image: CGImage?)?
+    private var revealPlaces: [CGRect] = []
+    /// AppKit's own coordinates.
+    var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
     private(set) var state: PillState = .countdown(remaining: 3, appName: "")
 
@@ -117,12 +151,15 @@ final class PillController {
     /// `exit` is what choosing left on screen, when a pick there began this take.
     func show(_ newState: PillState, from exit: PickerExit? = nil) {
         finishArriving()
-        state = newState
+        dropPress()
+        pictured = nil
         // A fade still running from the last session must not hide this one.
         fadeToken += 1
+        isFading = false
         let panel = panel ?? makePanel()
-        panel.showsLiveTake = newState.isLiveTake
-        hosting?.rootView = rootView()
+        if panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
+        isClear = false
+        take(newState, on: panel)
         choosePlace(for: panel, on: exit?.display)
         layout(panel)
         panel.alphaValue = 1
@@ -131,17 +168,32 @@ final class PillController {
     }
 
     func update(_ newState: PillState) {
-        guard panel != nil else { return show(newState) }
+        guard let panel else { return show(newState) }
         finishArriving()
+        take(newState, on: panel)
+        layout(panel)
+        isPointedAt = savedFile != nil && isUnderPointer
+        if isPointedAt { hosting?.rootView = rootView() }
+    }
+
+    private func take(_ newState: PillState, on panel: PillPanel) {
         state = newState
-        panel?.showsLiveTake = newState.isLiveTake
+        isCarried = false
+        panel.showsLiveTake = newState.isLiveTake
+        (panel.contentView as? PillContainerView)?.onPress = savedFile == nil ? nil : { [weak self] in self?.pressed($0) }
         hosting?.rootView = rootView()
-        if let panel { layout(panel) }
     }
 
     func hide() {
         finishArriving()
+        dropPress()
         panel?.showsLiveTake = false
+        guard drag == nil else {
+            isClear = true
+            panel?.ignoresMouseEvents = true
+            panel?.alphaValue = 0
+            return
+        }
         panel?.orderOut(nil)
         panel?.alphaValue = 1
     }
@@ -151,7 +203,9 @@ final class PillController {
     func fadeOut(duration: TimeInterval = 0.5, completion: @escaping () -> Void = {}) {
         finishArriving()
         guard let panel, panel.isVisible else { return completion() }
+        dropPress()
         fadeToken += 1
+        isFading = true
         let token = fadeToken
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
@@ -160,20 +214,10 @@ final class PillController {
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, token == self.fadeToken else { return }
+                self.isFading = false
                 self.hide()
                 completion()
             }
-        }
-    }
-
-    /// Catch a fade that has already started — the user reached for the pill just
-    /// as it began to go. Snaps back to full opacity and voids the pending hide.
-    func cancelFade() {
-        guard let panel, panel.isVisible else { return }
-        fadeToken += 1
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 1
         }
     }
 
@@ -197,9 +241,13 @@ final class PillController {
             forceHover: forceHover,
             mic: mic,
             escapeArmed: escapeArmed,
+            picture: picture,
+            isPointedAt: isPointedAt,
+            isCarried: isCarried,
             onStop: { [weak self] in self?.onStop() },
             onReveal: { [weak self] url in self?.onReveal(url) },
-            onHoverChanged: { [weak self] hovering in self?.onHoverChanged(hovering) }
+            onHoverChanged: { [weak self] hovering in self?.hovered(hovering) },
+            onRevealPlaces: { [weak self] in self?.revealPlaces = $0 }
         )
     }
 
@@ -240,6 +288,137 @@ final class PillController {
         self.hosting = hostingView
         self.panel = panel
         return panel
+    }
+
+    // MARK: - Picking up what was saved
+
+    /// Faint enough to see what is under it, which is often where the file is going.
+    private static let carriedAlpha: CGFloat = 0.45
+
+    /// Set for a plain take only: a quick take is sent as it is saved.
+    private var savedFile: URL? { if case let .saved(url, _) = state { url } else { nil } }
+
+    /// Someone is pressing, carrying or pointing at what was saved, so its pill must stay.
+    /// Asks where the pointer is, because one that was there before the take was saved never
+    /// arrives, and AppKit may say nothing of one that leaves during a drag.
+    var isHeldUp: Bool { savedFile != nil && (press != nil || isUnderPointer) }
+
+    private var isUnderPointer: Bool {
+        guard let panel else { return false }
+        return panel.frame.insetBy(dx: Theme.pillShadowMargin, dy: Theme.pillShadowMargin).contains(pointer())
+    }
+
+    private var picture: SavedPicture {
+        guard let pictured, pictured.file.standardizedFileURL == savedFile?.standardizedFileURL else { return .coming }
+        return pictured.image.map(SavedPicture.here) ?? .none
+    }
+
+    /// A recording's first frame, or nil if it gave none. It can come before its pill does.
+    func hold(_ image: CGImage?, of file: URL) {
+        pictured = (file, image)
+        if savedFile != nil { hosting?.rootView = rootView() }
+    }
+
+    private func hovered(_ isOn: Bool) {
+        if savedFile != nil {
+            isPointedAt = isOn
+            hosting?.rootView = rootView()
+        }
+        onHoverChanged(isOn)
+    }
+
+    private func pressed(_ event: NSEvent) {
+        guard let file = savedFile else { return }
+        let p = event.locationInWindow
+        switch event.type {
+        case .leftMouseDown:
+            drag?.end()
+            press = Press(start: p, isSecond: event.clickCount > 1)
+            if isFading { catchFade() }
+            if isCarried { putBack() }
+        case .leftMouseDragged:
+            guard let press, !press.hasMoved, hypot(p.x - press.start.x, p.y - press.start.y) >= RecordingDrag.threshold else { return }
+            self.press?.hasMoved = true
+            carry(file, from: p, with: event)
+        case .leftMouseUp:
+            guard let press, drag?.hasBegun != true else { return }
+            if let drag { return drag.end() }
+            if !press.hasMoved, !press.isSecond, let hosting, revealPlaces.contains(where: { $0.contains(hosting.convert(p, from: nil)) }) {
+                onReveal(file)
+            }
+            letGo(wasTaken: false)
+        default: break
+        }
+    }
+
+    /// The pill stays where the file was picked up, faint, and lets the drop through.
+    private func carry(_ file: URL, from p: NSPoint, with event: NSEvent) {
+        guard let panel, let view = panel.contentView else { return }
+        guard FileManager.default.fileExists(atPath: file.path) else { return note("nothing to drag: \(file.path) is gone") }
+        let drag = RecordingDrag(onBegin: { [weak self] in
+            guard let self, press != nil else { return }
+            isCarried = true
+            hosting?.rootView = rootView()
+            panel.ignoresMouseEvents = true
+            fade(panel, to: Self.carriedAlpha)
+        }, onEnd: { [weak self] in self?.dropped(wasTaken: $0) })
+        drag.slidesBack = true
+        self.drag = drag
+        let size = PickerBar.recordingSize
+        drag.begin(file, picture: pictured?.image, at: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height),
+                   in: view, with: event)
+    }
+
+    private func dropped(wasTaken: Bool) {
+        drag = nil
+        if isClear {
+            isClear = false
+            hide()
+        }
+        // Or the pill has gone, or is another take's.
+        guard press != nil, let panel else { return }
+        panel.ignoresMouseEvents = false
+        if !wasTaken {
+            putBack()
+            fade(panel, to: 1)
+        }
+        letGo(wasTaken: wasTaken)
+    }
+
+    private func putBack() {
+        isCarried = false
+        isPointedAt = isUnderPointer
+        hosting?.rootView = rootView()
+    }
+
+    private func letGo(wasTaken: Bool) {
+        press = nil
+        if isCaught { return fadeOut() }
+        onLetGo(wasTaken)
+    }
+
+    /// What was being carried still is, but no longer by this pill.
+    private func dropPress() {
+        press = nil
+        isCaught = false
+        drag?.slidesBack = false
+    }
+
+    /// The session counts the pill as gone once its fade begins, so only a press brings it
+    /// back, and only until it is let go.
+    private func catchFade() {
+        guard let panel else { return }
+        fadeToken += 1
+        isFading = false
+        isCaught = true
+        fade(panel, to: 1)
+    }
+
+    private func fade(_ panel: NSPanel, to alpha: CGFloat) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            panel.animator().alphaValue = alpha
+        }
     }
 
     // MARK: - Turning into the pill

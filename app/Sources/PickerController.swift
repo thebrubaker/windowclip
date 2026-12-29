@@ -87,7 +87,8 @@ final class PickerController {
     private var pressedOnIcon = false
     /// Where a press that could still become a drag began.
     private var pressedAt: CGPoint?
-    private var dragged: RecordingDrag?
+    /// The last recording being dragged out, and the panel that began in.
+    private var dragged: (drag: RecordingDrag, panel: NSPanel)?
     private var opened = Desktop(windows: [], screens: [])
     private var shown: PickerScene?
     private var bar: NSHostingView<PickerBarView>?
@@ -179,7 +180,8 @@ final class PickerController {
                 overlay.sheet.highlight.show(PickerScene(), animated: false)
                 overlay.sheet.orderOut(nil)
             }
-            if dragged?.holds(overlay.panel) != true { overlay.panel.orderOut(nil) }
+            if dragged?.drag.hasBegun == true, dragged?.panel === overlay.panel { continue }
+            overlay.panel.orderOut(nil)
         }
         overlays = []
         shown = nil
@@ -400,10 +402,19 @@ final class PickerController {
               let recording = contents.recording, let place = pointing.bar?.recording,
               let overlay = overlays.first(where: { $0.panel.contentView === view }) else { return }
         self.pressedAt = nil
-        dragged?.end()
-        let drag = RecordingDrag(from: overlay.panel, onBegin: { [weak self] in self?.end("dragging the last recording out") },
-                                 onEnd: { [weak self] in self?.dragged = nil })
-        dragged = drag
+        dragged?.drag.end()
+        let panel = overlay.panel
+        // The panel can't go until the drag is over, so it turns clear and lets everything
+        // through instead. What nothing takes doesn't slide back: the bar has gone.
+        let drag = RecordingDrag(onBegin: { [weak self] in
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            self?.end("dragging the last recording out")
+        }, onEnd: { [weak self] _ in
+            if panel.ignoresMouseEvents { panel.orderOut(nil) }
+            self?.dragged = nil
+        })
+        dragged = (drag, panel)
         let screen = overlay.screen.frame
         drag.begin(recording.url, picture: recording.small,
                    at: CGRect(x: place.minX - screen.minX, y: screen.maxY - place.maxY, width: place.width, height: place.height), in: view, with: event)

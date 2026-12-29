@@ -14,6 +14,8 @@ import Foundation
     let pill = PillController()
     let s = SessionController(pill: pill)
     let w = CapturableWindow(id: 5583, app: "Onlook")
+    // SESSION_PROBE_CASES=linger: how long a saved pill stays, alone.
+    if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "linger" { return lingerCases(w, scratch: scratch) }
     let agentBG = Background(id: "Harbour/2D-boats-at-rest.png", url: URL(fileURLWithPath: "/bg/2D.png"))
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: agentOut, background: agentBG) { _ in }
@@ -41,6 +43,7 @@ import Foundation
     homeCases(s, pill: pill, scratch: scratch)
     pasteCases(s, pill, w, scratch: scratch)
     exitCases(s, pill, w, scratch: scratch)
+    lingerCases(w, scratch: scratch)
     accessCases(s, w, scratch: scratch)
     for (i, p) in Recorder.prepares.enumerated() { print("      prepare[\(i)] output=\(p.output) bg=\(p.background)") }
     dumpLog()

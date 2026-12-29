@@ -60,6 +60,9 @@ final class PickerExit {}
     var onStop: () -> Void = {}
     var onReveal: (URL) -> Void = { _ in }
     var onHoverChanged: (Bool) -> Void = { _ in }
+    var onLetGo: (Bool) -> Void = { _ in }
+    var heldUp = false
+    var isHeldUp: Bool { heldUp && states.last == "saved" }
     var source: SessionSource = .human
     var showsEscapeHint = true
     var escapeArmed = false

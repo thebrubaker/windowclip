@@ -233,6 +233,7 @@ final class SessionController {
         self.pill.onStop = { [weak self] in self?.stop(reason: "pill") }
         self.pill.onReveal = { [weak self] url in self?.reveal(url) }
         self.pill.onHoverChanged = { [weak self] hovering in self?.savedHoverChanged(hovering) }
+        self.pill.onLetGo = { [weak self] wasTaken in self?.savedLetGo(wasTaken) }
         picker.onPick = { [weak self] target in
             guard let self else { return }
             if case let .window(window) = target { bringForward(window) }
@@ -868,23 +869,31 @@ final class SessionController {
 
     private func scheduleSavedDismiss() {
         savedDismissWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.dismissSaved() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pill.isHeldUp ? scheduleSavedDismiss() : dismissSaved()
+        }
         savedDismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + savedLinger, execute: work)
     }
 
     /// The saved pill carries a click target, so it must not fade out from under
     /// a user who is reaching for it. Pointer on the pill = the clock stops; when
-    /// the pointer leaves, the full linger starts over.
+    /// the pointer leaves, the full linger starts over. Too late once the fade has begun.
     private func savedHoverChanged(_ hovering: Bool) {
         guard phase == .saved else { return }
         if hovering {
             savedDismissWork?.cancel()
             savedDismissWork = nil
-            pill.cancelFade()
         } else if finishingTake != takeNumber {
             scheduleSavedDismiss()
         }
+    }
+
+    /// Once something has taken the recording there is nothing to stay for.
+    private func savedLetGo(_ wasTaken: Bool) {
+        guard phase == .saved else { return }
+        wasTaken ? dismissSaved() : scheduleSavedDismiss()
     }
 
     private func reveal(_ url: URL) { revealInFinder(url) }

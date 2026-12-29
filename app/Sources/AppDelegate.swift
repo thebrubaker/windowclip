@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startSession() {
         let pill = PillController()
         self.pill = pill
+        BarShelf.shared.onPicture = { [weak pill] in pill?.hold($0, of: $1) }
         let session = SessionController(pill: pill)
         self.session = session
 
@@ -562,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let pill = PillController()
         self.pill = pill
+        BarShelf.shared.onPicture = { [weak pill] in pill?.hold($0, of: $1) }
         let session = SessionController(pill: pill)
         self.session = session
 
@@ -1102,7 +1104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "pill-recording":
             pill.show(.recording(elapsed: 42))
         case "pill-saved":
-            pill.show(.saved(url: Self.newestRecording(), duration: 42))
+            let recording = Self.newestRecording()
+            pill.show(.saved(url: recording, duration: 42))
+            Task { pill.hold(await BarShelf.picture(recording).small, of: recording) }
         default:
             FileHandle.standardError.write(Data(
                 "windowclip: unknown --debug-show \(surface). Try: menu, picker, backgrounds, status, setup, gate, pill-countdown, pill-recording, pill-saved\n".utf8

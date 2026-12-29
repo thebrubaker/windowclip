@@ -151,6 +151,12 @@ var pillStates: [(name: String, state: PillState, isLive: Bool)] = []
 
 MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--stall") { stallChild() }
+    // WINDOW_SUITE_CASES=carry: picking up a recording from the saved pill, alone.
+    if ProcessInfo.processInfo.environment["WINDOW_SUITE_CASES"] == "carry" {
+        FakeDrag.install()
+        carryCases()
+        finish()
+    }
     pillCases()
     redButton()
     pointingCases()
@@ -161,6 +167,7 @@ MainActor.assumeIsolated {
     exitCases()
     placeCases()
     frontCases()
+    carryCases()
     stallCase()
 }
 finish()
