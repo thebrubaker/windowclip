@@ -16,6 +16,8 @@ import Foundation
     let w = CapturableWindow(id: 5583, app: "Onlook")
     // SESSION_PROBE_CASES=linger: how long a saved pill stays, alone.
     if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "linger" { return lingerCases(w, scratch: scratch) }
+    // SESSION_PROBE_CASES=ends: when the quick-take keys end a take rather than start one, alone.
+    if ProcessInfo.processInfo.environment["SESSION_PROBE_CASES"] == "ends" { return endsCases(s, w, scratch: scratch) }
     let agentBG = Background(id: "Harbour/2D-boats-at-rest.png", url: URL(fileURLWithPath: "/bg/2D.png"))
 
     startWindowTake(s, w, source: .agent(label: "Claude"), output: agentOut, background: agentBG) { _ in }
@@ -40,6 +42,7 @@ import Foundation
     iconCases(s, w)
     backgroundChangeCases(s, scratch: scratch)
     quickCases(s, pill, w, scratch: scratch)
+    endsCases(s, w, scratch: scratch)
     homeCases(s, pill: pill, scratch: scratch)
     pasteCases(s, pill, w, scratch: scratch)
     exitCases(s, pill, w, scratch: scratch)

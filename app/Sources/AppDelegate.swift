@@ -229,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return note("\(identity.name): quick record on, no hotkey; use the socket's quick")
         }
         HotkeyManager.shared.quickShortcuts = settings.shortcuts
+        HotkeyManager.shared.capsLock.endsTake = { [weak session] in session?.quickEndsTake ?? false }
         HotkeyManager.shared.register(.quick, action: { [weak session] in session?.quickToggle() })
         let system = QuickShortcut.systemShortcuts()
         quickRegistrations = zip(settings.shortcuts, HotkeyManager.shared.quickStatuses).map {

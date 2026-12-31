@@ -375,6 +375,8 @@ Lock, one letter, Caps Lock, typed very fast. macOS ignores a very short press t
 would turn Caps Lock on, so it may count one press of the two; Windowclip then puts
 Caps Lock back as it was. Each double press leaves a line in the
 log with the time between the presses, and so does one that was a little too slow.
+With no screen on (locked, asleep, or no monitor) and for 5 seconds after one comes
+on, it starts nothing, since people tap Caps Lock to wake a screen; it still stops a take.
 It needs Accessibility, and never asks for it. Without it, or while an app has secure
 input on (as when you type a password), the log and `state.json` say it can't be
 heard. The app asks the keyboard for Caps Lock alone, so no other key reaches it. It

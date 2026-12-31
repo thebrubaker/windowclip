@@ -35,6 +35,10 @@ final class CapsLockKey {
         /// While a password is being typed macOS lets no other app hear the keyboard.
         var secureInput: () -> Bool = { IsSecureEventInputEnabled() }
         var open: @MainActor (CapsLockKey) -> IOReturn = { $0.openKeyboards() }
+        var noScreen: () -> String? = { ScreenOn.whyNoneNow() }
+        var watchScreens: @MainActor (@escaping @MainActor (_ wentOnOrOff: Bool) -> Void) -> AnyObject? = { ScreenWatch($0) }
+        /// The clock the presses are stamped on.
+        var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
         var light: () -> Bool = { CGEventSource.flagsState(.hidSystemState).contains(.maskAlphaShift) }
         var setLight: (Bool) -> Void = { _ = IOHIDSetModifierLockState(0, Int32(kIOHIDCapsLockState), $0) }
         var after: (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
@@ -52,6 +56,8 @@ final class CapsLockKey {
     var system = System()
     /// One line for each double press and each near miss, with the time between: what `limit` is set from.
     var note: (String) -> Void = { _ in }
+    /// Whether a double press now ends a take. If so it counts whatever the screens are doing.
+    var endsTake: () -> Bool = { false }
     /// Why it can't hear the key; nil while it can, or while nothing wants it.
     private(set) var problem: String?
 
@@ -59,6 +65,8 @@ final class CapsLockKey {
     private var rule = CapsLockTwice()
     private var lastDown = -TimeInterval.infinity
     private var gap = TimeInterval.infinity
+    private var screen = ScreenOn()
+    private var screenWatch: AnyObject?
     /// Caps Lock when the key was last left alone, and just before the press that may be the first
     /// of two. Not read at that press: turning Caps Lock off takes effect at once.
     private var lightAtRest = false
@@ -71,6 +79,10 @@ final class CapsLockKey {
 
     func start(onTwice: @escaping () -> Void) {
         self.onTwice = onTwice
+        if screenWatch == nil {
+            screenWatch = system.watchScreens { [weak self] in self?.screensChanged(wentOnOrOff: $0) }
+            screensChanged(wentOnOrOff: false)
+        }
         refresh()
     }
 
@@ -104,16 +116,21 @@ final class CapsLockKey {
             lastDown = time
             if rule.down(at: time) { lightBefore = lightAtRest }
         } else if rule.up(at: time) {
-            note("caps lock pressed twice, \(Self.ms(gap)) apart")
+            let waking = endsTake() ? nil : screen.whyWaking(first: lastDown - gap, whyNone: system.noScreen())
+            note("caps lock pressed twice, \(Self.ms(gap)) apart" + (waking.map { ": ignored, \($0)" } ?? ""))
             lightAtRest = lightBefore
             system.after(Self.settling) { [weak self] in self?.putBackLight() }
-            onTwice?()
+            if waking == nil { onTwice?() }
         } else {
             system.after(Self.settling) { [weak self] in self.map { $0.lightAtRest = $0.system.light() } }
             if gap > CapsLockTwice.limit, gap <= CapsLockTwice.limit * 2 {
                 note("caps lock pressed twice, \(Self.ms(gap)) apart: over the \(Self.ms(CapsLockTwice.limit)) limit, so not a quick take")
             }
         }
+    }
+
+    private func screensChanged(wentOnOrOff: Bool) {
+        screen.changed(at: system.now(), wentOnOrOff: wentOnOrOff, isOff: system.noScreen() != nil)
     }
 
     /// How long after the key comes up until the light says what that press did.

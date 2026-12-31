@@ -75,6 +75,7 @@ private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t 
     let mac = MacCapsLock()
     var notes: [String] = []
     let key = CapsLockKey()
+    key.system.screenStaysOn()
     key.system.access = { asked += 1; return access }
     key.system.accessibility = { accessibility }
     key.system.secureInput = { secure }
@@ -158,6 +159,8 @@ private func tap(_ t: Double, held: Double = 0.05) -> [Step] { [.down(t), .up(t 
     key.stop(); key.start { twice += 1 }
     press(tap(400, held: 0.03) + tap(400.2, held: 0.09))
     check("caps lock: a light that won't go back is said in the log", notes.last?.contains("could not be put back off") == true, "\(notes)")
+
+    capsWakeCases()
 
     // What the log and state.json say.
     let cmdSemi = QuickShortcut.parse("cmd+;").shortcut!

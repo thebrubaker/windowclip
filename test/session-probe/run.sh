@@ -64,9 +64,11 @@ if [[ -f "$SRC/QuickRecord.swift" ]]; then
   QUICK=("$SRC/QuickRecord.swift" "$HERE/quick-support.swift")
   [[ -f "$SRC/QuickShortcut.swift" ]] && QUICK+=("$SRC/QuickShortcut.swift")
   [[ -f "$SRC/HotkeyStepAside.swift" ]] && QUICK+=("$SRC/HotkeyStepAside.swift")
-  QUICK_A=("$HERE/a/quick-case.swift"); QUICK_B=("$HERE/b/quick-case.swift" "$HERE/b/recents-case.swift")
+  QUICK_A=("$HERE/a/quick-case.swift")
+  if grep -q quickEndsTake "$SRC/SessionController.swift"; then QUICK_A+=("$HERE/a/ends-case.swift"); else QUICK_A+=("$HERE/a/ends-case-none.swift"); fi
+  QUICK_B=("$HERE/b/quick-case.swift" "$HERE/b/recents-case.swift")
 else
-  QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
+  QUICK=(); QUICK_A=("$HERE/a/quick-case-none.swift" "$HERE/a/ends-case-none.swift"); QUICK_B=("$HERE/b/quick-case-none.swift")
 fi
 if [[ -f "$SRC/QuickRecord.swift" ]] && grep -q homeOverride "$SRC/QuickRecord.swift"; then
   HOME_A=("$HERE/home-support.swift" "$HERE/a/home-case.swift"); HOME_B=("$HERE/home-support.swift" "$HERE/b/home-case.swift")

@@ -300,6 +300,9 @@ final class SessionController {
         }
     }
 
+    /// Whether `quickToggle` would end a take rather than start one.
+    var quickEndsTake: Bool { phase == .countdown || phase == .recording }
+
     private func startQuick() {
         guard let display = quickDisplay() else {
             note("quick record: no display to record")
