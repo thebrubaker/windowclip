@@ -135,8 +135,8 @@ Tell Joel where it landed and offer the obvious next step:
 
 > Done. `~/Movies/Windowclip/dig228-20260728-153012.mp4` (12s). Want me to open it?
 
-The pill also shows `Saved ✓ <file> · <duration>` for a few seconds, and the
-filename in it is clickable — it reveals the recording in Finder.
+The pill also shows the recording's first frame and `Saved · <duration>` for a few
+seconds. A click on it reveals the recording in Finder, and a drag from it drops a copy.
 
 ## Other commands
 

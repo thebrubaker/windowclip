@@ -229,7 +229,7 @@ let quietLevels: [Double] = [-50, -57, -63, -66, -65, -67, -66, -64, -66, -67, -
         ])),
         ("\(code)E-plain-take", GroupSheet(heading: "\(code)E  A plain (not quick) take", tiles: [
             StateTile("1  Saved", pill(.saved(url: plainTake, duration: 42))),
-            StateTile("2  Saved, pointer on the filename", PillView(state: .saved(url: plainTake, duration: 42), showsEscapeHint: false, freezeAnimation: true, forceHover: true)),
+            StateTile("2  Saved, pointer on it", PillView(state: .saved(url: plainTake, duration: 42), showsEscapeHint: false, freezeAnimation: true, isPointedAt: true)),
         ])),
     ]
 }

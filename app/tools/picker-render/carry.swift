@@ -126,7 +126,7 @@ private enum Stage {
         pointer = CGPoint(x: lifted.x + 40, y: lifted.y + 48)
         wait(0.2)
         frame("carried")
-        pointer = isTaken ? CGPoint(x: 330, y: 34) : CGPoint(x: 210, y: 104)
+        pointer = isTaken ? CGPoint(x: 280, y: 34) : CGPoint(x: 210, y: 104)
         frame("carried")
         let source = Stage.carried!.source
         Stage.carried = nil

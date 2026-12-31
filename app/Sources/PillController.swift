@@ -119,7 +119,6 @@ final class PillController {
     private var isCaught = false
     private var isPointedAt = false
     private var pictured: (file: URL, image: CGImage?)?
-    private var revealPlaces: [CGRect] = []
     /// AppKit's own coordinates.
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
@@ -198,7 +197,7 @@ final class PillController {
         panel?.alphaValue = 1
     }
 
-    /// The "Saved ✓" flash doesn't blink out — it fades, so the end of a session
+    /// The "Saved" flash doesn't blink out — it fades, so the end of a session
     /// reads as a settling rather than a disappearance.
     func fadeOut(duration: TimeInterval = 0.5, completion: @escaping () -> Void = {}) {
         finishArriving()
@@ -238,16 +237,14 @@ final class PillController {
             showsEscapeHint: showsEscapeHint,
             showMidline: showMidline,
             freezeAnimation: freezeAnimation,
-            forceHover: forceHover,
             mic: mic,
             escapeArmed: escapeArmed,
             picture: picture,
-            isPointedAt: isPointedAt,
+            isPointedAt: isPointedAt || forceHover,
             isCarried: isCarried,
             onStop: { [weak self] in self?.onStop() },
             onReveal: { [weak self] url in self?.onReveal(url) },
-            onHoverChanged: { [weak self] hovering in self?.hovered(hovering) },
-            onRevealPlaces: { [weak self] in self?.revealPlaces = $0 }
+            onHoverChanged: { [weak self] hovering in self?.hovered(hovering) }
         )
     }
 
@@ -343,9 +340,7 @@ final class PillController {
         case .leftMouseUp:
             guard let press, drag?.hasBegun != true else { return }
             if let drag { return drag.end() }
-            if !press.hasMoved, !press.isSecond, let hosting, revealPlaces.contains(where: { $0.contains(hosting.convert(p, from: nil)) }) {
-                onReveal(file)
-            }
+            if !press.hasMoved, !press.isSecond { onReveal(file) }
             letGo(wasTaken: false)
         default: break
         }

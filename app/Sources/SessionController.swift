@@ -200,7 +200,7 @@ final class SessionController {
     /// How long to hold after the countdown for capture to come up, before
     /// calling the session failed rather than leaving a pill up forever.
     private let armTimeout: TimeInterval = 15
-    /// How long the "Saved ✓" flash stays before fading.
+    /// How long the "Saved" flash stays before fading.
     private let savedLinger: TimeInterval = 4
 
     /// Clipboard and sounds. Inert until the app installs `SessionEffects.live`.

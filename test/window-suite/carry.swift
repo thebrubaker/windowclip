@@ -179,7 +179,15 @@ private func onePicture(_ colour: NSColor) -> CGImage {
           fade.enumerated().filter { $0.offset % 5 == 0 }.map { String(format: "%.2f", $0.element) }.joined(separator: " "))
     check("and the pill is as wide as it was", hand.panel.frame == wide && filled.width == empty.width, "\(hand.panel.frame) \(wide)")
     hand.pill.hold(nil, of: file)
-    check("a recording that gives no picture has the check there, in the same width", hand.drawn().green > 200 && hand.drawn().width == empty.width, "\(hand.drawn().green) green")
+    let checked = hand.drawn()
+    check("a recording that gives no picture has the check there, in the same width", checked.green > 200 && checked.width == empty.width, "\(checked.green) green")
+    hand.hosting.rootView.onHoverChanged(true)
+    let lit = hand.drawn()
+    check("which lights up like a picture", lit != checked && abs(lit.green - checked.green) < 20, "differs=\(lit != checked), \(lit.green) green, was \(checked.green)")
+    hand.hosting.rootView.onHoverChanged(false)
+    hand.pickUp(NSPoint(x: hand.panel.frame.width / 2, y: hand.middle))
+    check("and goes with the file like one", hand.drawn().green == 0)
+    hand.drop(taken: false)
     hand.pill.show(.recording(elapsed: 1))
     hand.pill.hold(first, of: file)
     hand.pill.update(saved)
@@ -199,7 +207,13 @@ private func onePicture(_ colour: NSColor) -> CGImage {
     shelf.recents.record(file)
     check("and says when there is none", until { pictures.count == 2 } && pictures.last?.0.path == file.path && pictures.last?.1 == false, "\(pictures)")
 
-    // Clicks. The places are looked for, not assumed.
+    // The name.
+    let long = scratch.appendingPathComponent("a much longer name than the other one has.mp4")
+    func named(_ state: (URL) -> PillState) -> Bool { Drawing(PillView(state: state(file), freezeAnimation: true)) != Drawing(PillView(state: state(long), freezeAnimation: true)) }
+    check("the file's name isn't on the pill", !named { .saved(url: $0, duration: 42) })
+    check("but it still is on a quick take's", named { .finishing(url: $0, duration: 5, status: "Pasted", done: true) })
+
+    // Clicks.
     hand = justSaved()
     let xs = Array(stride(from: Theme.pillShadowMargin + 1, to: hand.panel.frame.width - Theme.pillShadowMargin, by: 1))
     check("the saved pill takes every press on it, and the first click", xs.allSatisfy { hand.hit(at: NSPoint(x: $0, y: hand.middle)) === hand.panel.contentView }
@@ -210,25 +224,21 @@ private func onePicture(_ colour: NSColor) -> CGImage {
         hand.click(NSPoint(x: x, y: hand.middle))
         return hand.revealed == [file]
     }
-    var runs: [ClosedRange<CGFloat>] = []
-    for x in shows { if let last = runs.last, x - last.upperBound <= 1 { runs[runs.count - 1] = last.lowerBound...x } else { runs.append(x...x) } }
-    let lengths = runs.map { $0.upperBound - $0.lowerBound }
-    guard runs.count == 2 else { return check("a click shows it in Finder from two places, the picture and the filename", false, "\(runs)") }
-    check("a click shows it in Finder from two places, the picture and the filename", abs(lengths[0] - 42) <= 1 && lengths[1] > 60, "\(runs)")
-    func at(_ run: ClosedRange<CGFloat>) -> NSPoint { NSPoint(x: (run.lowerBound + run.upperBound) / 2, y: hand.middle) }
-    let onPicture = at(runs[0]), onName = at(runs[1]), onWord = NSPoint(x: (runs[0].upperBound + runs[1].lowerBound) / 2, y: hand.middle)
+    check("a click anywhere on it shows it in Finder, once", shows == xs, "\(shows.count) of \(xs.count) places")
+    let onPicture = NSPoint(x: Theme.pillShadowMargin + 30, y: hand.middle), onWord = NSPoint(x: hand.panel.frame.width / 2, y: hand.middle),
+        onTime = NSPoint(x: hand.panel.frame.width - Theme.pillShadowMargin - 20, y: hand.middle)
     check("each says it has been let go, with nothing taken", hand.letGo == Array(repeating: false, count: xs.count), "\(hand.letGo.count) of \(xs.count)")
     hand.revealed = []
-    hand.click(onName, clicks: 2)
+    hand.click(onTime, clicks: 2)
     check("the second half of a double click, which may have begun on Stop, shows nothing", hand.revealed.isEmpty)
     FakeDrag.begun = []
-    hand.down(onName)
-    hand.move(NSPoint(x: onName.x + 2, y: onName.y - 2))
-    hand.up(NSPoint(x: onName.x + 2, y: onName.y - 2))
+    hand.down(onTime)
+    hand.move(NSPoint(x: onTime.x + 2, y: onTime.y - 2))
+    hand.up(NSPoint(x: onTime.x + 2, y: onTime.y - 2))
     check("a press that wavers is a click", FakeDrag.begun.isEmpty && hand.revealed == [file])
 
     // Picked up.
-    for (name, place) in [("the picture", onPicture), ("the filename", onName), ("the word beside it", onWord)] {
+    for (name, place) in [("the picture", onPicture), ("the word", onWord), ("the time", onTime)] {
         hand = justSaved(dismisses: true)
         hand.pickUp(place)
         check("a press on \(name) that moves picks the recording up", FakeDrag.begun.count == 1 && FakeDrag.begun[0].items.count == 1 && FakeDrag.begun[0].view === hand.panel.contentView)
@@ -264,17 +274,17 @@ private func onePicture(_ colour: NSColor) -> CGImage {
     pump(0.2)
     check("to a pill that is as it was", hand.isUp && hand.panel.alphaValue == 1 && !hand.panel.ignoresMouseEvents && hand.drawn().red > 2000 && hand.letGo == [false],
           "alpha=\(hand.panel.alphaValue) red=\(hand.drawn().red) \(hand.letGo)")
-    hand.pickUp(onName)
+    hand.pickUp(onTime)
     check("and can be picked up again", FakeDrag.begun.count == 1)
     hand.drop(taken: true)
 
     // A drag AppKit never began, and a file that has gone.
     hand = justSaved()
     FakeDrag.begins = false
-    hand.pickUp(onName)
-    hand.move(NSPoint(x: onName.x, y: onName.y + 40))
+    hand.pickUp(onTime)
+    hand.move(NSPoint(x: onTime.x, y: onTime.y + 40))
     check("a drag that never begins leaves the pill as it was", hand.isUp && hand.panel.alphaValue == 1 && !hand.panel.ignoresMouseEvents && FakeDrag.begun.count == 1)
-    hand.up(onName)
+    hand.up(onTime)
     check("and is let go like any press, showing nothing", hand.letGo == [false] && !hand.pill.isHeldUp && hand.revealed.isEmpty)
     FakeDrag.begins = true
     let gone = scratch.appendingPathComponent("gone.mp4")
@@ -283,7 +293,7 @@ private func onePicture(_ colour: NSColor) -> CGImage {
     pump(0.05)
     hand.pickUp(onWord)
     hand.up(onWord)
-    check("a recording that has been deleted can't be picked up", FakeDrag.begun.isEmpty && !hand.pill.isHeldUp)
+    check("a recording that has been deleted can't be picked up", FakeDrag.begun.isEmpty && !hand.pill.isHeldUp && hand.revealed.isEmpty)
 
     // Another take while something is being carried.
     let plain = Hand()
@@ -340,6 +350,7 @@ private func onePicture(_ colour: NSColor) -> CGImage {
         check("a press on it brings it back for as long as it lasts", hand.isUp && hand.panel.alphaValue == 1, "up=\(hand.isUp) alpha=\(hand.panel.alphaValue)")
         act(hand)
         check("\(name), it goes, and the session, which had let it go already, isn't told", until(1.5) { !hand.isUp } && hand.letGo.isEmpty, "up=\(hand.isUp) \(hand.letGo)")
+        check(name == "let go" ? "having shown the file, as any click does" : "having shown nothing", hand.revealed == (name == "let go" ? [file] : []), "\(hand.revealed)")
     }
 
     // What the session asks before it lets the pill go.
@@ -362,5 +373,20 @@ private func onePicture(_ colour: NSColor) -> CGImage {
     check("a pointer that was there before the take was saved lights the picture", hand.drawn() != quiet)
     hand.hosting.rootView.onHoverChanged(false)
     check("until it leaves", hand.drawn() == quiet)
+
+    // What VoiceOver is told, which SwiftUI works out only once something asks.
+    (NSApp as NSObject).accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    hand = justSaved()
+    pump(0.2)
+    let parts = hand.hosting.accessibilityChildren() as? [NSObject] ?? []
+    func says(_ part: NSObject, _ key: String) -> String { part.value(forKey: key) as? String ?? "" }
+    check("VoiceOver has the saved pill as one button that says the file's name", parts.count == 1 && says(parts[0], "accessibilityRole") == "AXButton"
+              && says(parts[0], "accessibilityLabel") == "Saved carried.mp4, 0:42", "\(parts.map { "\(says($0, "accessibilityRole")) \(says($0, "accessibilityLabel"))" })")
+    _ = parts.first?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+    check("and pressing it shows the file in Finder", hand.revealed == [file], "\(hand.revealed)")
+    hand.pill.show(.finishing(url: file, duration: 5, status: "Pasted", done: true))
+    pump(0.2)
+    let words = (hand.hosting.accessibilityChildren() as? [NSObject] ?? []).map { says($0, "accessibilityValue") }
+    check("a quick take's is told as it always was", words == ["", "Saved ", "carried.mp4", " · 0:05", "Pasted"], "\(words)")
     check("nothing was shown", NSApp.windows.allSatisfy { $0 is PillPanel || !$0.isVisible })
 }

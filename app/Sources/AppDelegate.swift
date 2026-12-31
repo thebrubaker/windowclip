@@ -37,8 +37,8 @@ struct LaunchOptions {
     /// For this launch only, the socket answers `quick` (what ⌘⇧; does), so a
     /// quick take can be proven on the installed build without a keypress.
     var quickSocket = false
-    /// Force the saved pill's filename into its hover treatment, so the click
-    /// affordance can be screenshotted without parking a pointer on the pill.
+    /// Draw the saved pill as if it were pointed at, so that can be screenshotted
+    /// without parking a pointer on it.
     var debugHover = false
     /// Exercise the Finder-reveal call directly, then quit.
     var debugReveal = false
@@ -1093,7 +1093,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.pill = pill
         pill.source = options.debugAgent ? .agent(label: options.debugLabel) : .human
         pill.onStop = { note("stop tapped") }
-        // The real reveal call — not a stand-in — so clicking the filename in a
+        // The real reveal call — not a stand-in — so clicking the pill in a
         // debug surface proves the shipping path.
         pill.onReveal = { url in revealInFinder(url) }
         pill.onHoverChanged = { note("pointer \($0 ? "entered" : "left") the pill") }

@@ -10,8 +10,8 @@ enum PillState: Equatable {
     case countdown(remaining: Int, appName: String)
     /// Capturing. Red dot + elapsed + Stop.
     case recording(elapsed: TimeInterval)
-    /// Confirmation flash, then fades. Carries the full URL, not just a name:
-    /// the filename is clickable and reveals the file in Finder.
+    /// Confirmation flash, then fades. Carries the file itself: a click on the pill
+    /// reveals it in Finder, and a drag takes a copy of it anywhere.
     case saved(url: URL, duration: TimeInterval)
     /// A quick record warming up: the half second before capture is live.
     case starting
@@ -58,9 +58,6 @@ struct PillView: View {
     var showMidline: Bool = false
     /// Debug: hold animations at their resting phase so screenshots are deterministic.
     var freezeAnimation: Bool = false
-    /// Debug: force the filename's hover treatment on, so the affordance can be
-    /// screenshotted without a real pointer parked on the pill.
-    var forceHover: Bool = false
     /// Quick takes only: the recorder's mic, shown beside the clock while recording.
     var mic: PillMic? = nil
     var escapeArmed = false
@@ -72,10 +69,8 @@ struct PillView: View {
     /// Reveal the finished file in Finder, selected and ready to drag.
     var onReveal: (URL) -> Void = { _ in }
     /// Pointer entered/left the pill body. The session uses this to hold the
-    /// auto-fade open while the user is reaching for the filename.
+    /// auto-fade open while the user is reaching for it.
     var onHoverChanged: (Bool) -> Void = { _ in }
-    /// Where a click shows the file in Finder, from the view's top left.
-    var onRevealPlaces: ([CGRect]) -> Void = { _ in }
 
     /// "Claude · " in the agent accent, or nothing at all for a human session.
     private var attribution: Text {
@@ -132,13 +127,21 @@ struct PillView: View {
                 }
 
             case let .saved(url, duration):
-                SavedPictureView(picture: picture, isPointedAt: isPointedAt || forceHover, isCarried: isCarried)
-                SavedLabel(
-                    url: url,
-                    duration: duration,
-                    forceHover: forceHover,
-                    onReveal: onReveal
-                )
+                HStack(spacing: Theme.pillSpacing) {
+                    SavedPictureView(picture: picture, isPointedAt: isPointedAt, isCarried: isCarried)
+                    (
+                        Text("Saved").foregroundColor(Color.white.opacity(0.85))
+                            + Text(" · \(formatClock(duration))").foregroundColor(Color.white.opacity(0.40))
+                    )
+                    .font(Theme.labelFont)
+                    .opticallyCentered(Theme.labelNSFont)
+                }
+                // Only VoiceOver is told the file's name.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Saved \(url.lastPathComponent), \(formatClock(duration))")
+                .accessibilityHint("Reveal in Finder")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onReveal(url) }
 
             case .starting:
                 RecordingDot(freeze: true)
@@ -183,7 +186,6 @@ struct PillView: View {
                 SavedLabel(
                     url: url,
                     duration: duration,
-                    forceHover: forceHover,
                     escapeArmed: escapeArmed,
                     onReveal: onReveal
                 )
@@ -215,7 +217,6 @@ struct PillView: View {
         // click-through, so treating it as "on the pill" would hold the fade open
         // from a pointer that isn't really there.
         .onHover { onHoverChanged($0) }
-        .onPreferenceChange(RevealPlaces.self) { onRevealPlaces($0) }
         .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
         .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
         .padding(Theme.pillShadowMargin)
@@ -319,8 +320,8 @@ private struct StopButton: View {
     }
 }
 
-/// "Saved <filename> · 0:42", where the filename is a live target that reveals
-/// the recording in Finder — selected, ready to drag somewhere.
+/// A quick take's "Saved <filename> · 0:42", where the filename is a live target that
+/// reveals the recording in Finder — selected, ready to drag somewhere.
 ///
 /// The three runs share one baseline (an `.firstTextBaseline` HStack) rather than
 /// being centered independently: they're one sentence, and independent centering
@@ -329,16 +330,13 @@ private struct StopButton: View {
 private struct SavedLabel: View {
     let url: URL
     let duration: TimeInterval
-    let forceHover: Bool
-    var escapeArmed = false
+    let escapeArmed: Bool
     let onReveal: (URL) -> Void
 
     private static let nameSlot: CGFloat = 170
     private static let hintWords = "cancel"
 
     @State private var hovering = false
-
-    private var isHot: Bool { hovering || forceHover }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -350,7 +348,7 @@ private struct SavedLabel: View {
                 name: url.lastPathComponent,
                 slot: Self.nameSlot,
                 cover: escapeArmed ? EscapeHint.width(Self.hintWords) : 0,
-                isHot: isHot
+                isHot: hovering
             )
             .overlay(alignment: .trailing) {
                 if escapeArmed { EscapeHint(words: Self.hintWords) }
@@ -360,7 +358,6 @@ private struct SavedLabel: View {
                 .padding(.vertical, 4)
                 .padding(.horizontal, 2)
                 .contentShape(Rectangle())
-                .revealsFile()
                 .onHover { hovering in
                     self.hovering = hovering
                     if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
@@ -441,24 +438,24 @@ private struct SavedPictureView: View {
         ZStack {
             switch picture {
             case .coming: Color.clear
-            case let .here(image): frame(image).transition(.opacity)
-            case .none: SavedCheck().transition(.opacity)
+            case let .here(image):
+                framed(Image(decorative: image, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fill))
+            case .none:
+                framed(SavedCheck())
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .animation(.easeOut(duration: 0.2), value: hasCome)
         .pillRowItem()
-        .revealsFile()
         .padding(.leading, -Self.outset)
     }
 
     private var hasCome: Bool { if case .coming = picture { false } else { true } }
 
-    private func frame(_ image: CGImage) -> some View {
+    private func framed(_ content: some View) -> some View {
         ZStack {
             Theme.kbdFill
-            Image(decorative: image, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                .opacity(isCarried ? 0 : 1)
+            content.opacity(isCarried ? 0 : 1)
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .clipShape(shape(Self.corner))
@@ -470,21 +467,10 @@ private struct SavedPictureView: View {
                 shape(Self.corner + 1).strokeBorder(Color.white.opacity(0.16), lineWidth: 1).padding(-1)
             }
         }
+        .transition(.opacity)
     }
 
     private func shape(_ corner: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: corner, style: .continuous) }
-}
-
-private struct RevealPlaces: PreferenceKey {
-    static let defaultValue: [CGRect] = []
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
-}
-
-private extension View {
-    /// A click here shows the file in Finder.
-    func revealsFile() -> some View {
-        background(GeometryReader { Color.clear.preference(key: RevealPlaces.self, value: [$0.frame(in: .global)]) })
-    }
 }
 
 private struct FailedMark: View {

@@ -215,8 +215,8 @@ touches a file that was already at that path.
 | `esc`, right-click, or `⌥⌘R` again | Stops choosing |
 | — | The bar shrinks into a pill, which counts down **3 · 2 · 1** and names the app. With Reduce Motion on, the pill takes its place at once |
 | — | Same pill flips to recording: red dot, elapsed time, **Stop** |
-| Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill shows the recording's first frame and `Saved <file> · <duration>`, fades |
-| Click the picture or the filename | Reveals the recording in Finder, selected and ready to drag |
+| Stop / `esc` / `⌥⌘R` | Recorder finalizes, pill shows the recording's first frame and `Saved · <duration>`, fades |
+| Click the saved pill | Reveals the recording in Finder, selected and ready to drag |
 | Drag from the saved pill | Drops a copy of the file into any window that takes files. The recording stays where it is |
 
 Output lands at `~/Desktop/recording-<timestamp>.mp4`.
@@ -406,7 +406,7 @@ APP="app/build/Windowclip.app/Contents/MacOS/Windowclip"
 "$APP" --debug-show picker --debug-capture /tmp/picker.png
 "$APP" --debug-show pill-recording --debug-capture /tmp/pill.png
 "$APP" --debug-show pill-countdown --debug-midline   # midline = centering check
-"$APP" --debug-show pill-saved --debug-hover         # filename's click affordance
+"$APP" --debug-show pill-saved --debug-hover         # as if pointed at
 "$APP" --debug-reveal                                # exercise the Finder reveal
 
 # the first-run setup window — every permission state, forced

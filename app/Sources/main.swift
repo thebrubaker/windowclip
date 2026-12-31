@@ -43,7 +43,7 @@ func usage() -> Never {
       --debug-timeout <s>        hard teardown for interactive runs (default 25)
       --debug-midline            draw the row midline over the pill (centering check)
       --debug-freeze             hold animations at their resting phase
-      --debug-hover              force the saved filename's hover affordance on
+      --debug-hover              draw the saved pill as if it were pointed at
       --debug-reveal             reveal the newest recording in Finder, then quit
       --debug-fire-menu <text>   fire the menu item whose title contains
                                  <text> — real item, real target/action — then quit
